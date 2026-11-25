@@ -2,6 +2,7 @@
 type: experience
 role: Research Developer
 company: Virtual Learning Lab, University of Florida
+location: Gainesville, FL
 start_date: 2025-08-01
 end_date: Present
 ---
