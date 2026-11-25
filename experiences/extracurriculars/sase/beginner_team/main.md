@@ -1,13 +1,9 @@
 ---
-type: extracurricular
-name: SASE Intern
-start_date: 2025-08-01
-end_date: 2025-12-01
+type: team
+title: SWE Beginner Team
+start_date: 2026-08-01
+end_date: Present
 ---
 
-# SASE Intern
-I was part of the fundraising commitee and SASEHacks 2026 committee as a SASE Intern.
-
-As part of the fundraising committee, I helped to organize one succesful fundraiser for cookies that raised $100+. I helped manage the order collection system.
-
-As part of the SASEHacks committee, I helped to develop the judging rubric and assist with technical issues for over 100+ participants on the day.
+# SWE Beginner Team
+I was selected to be a beginner team lead for the SASE SWE team. In this role, I help mentor students by hosting short workshops about topics such as databases, ci/cd, and docker. I also provide one-on-one mentoring where I help coach students in devellping their own data science projects.
