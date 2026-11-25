@@ -16,9 +16,9 @@ When I first started off in the lab my responsbilities included the following:
 - Learning how to work with Protected Health Information (PHI)
 - Learning about various Natural Language Processing (NLP) techniques to parse unstructured text
 
-In March 2026, we submitted a abstract to the [Malasanos Conference](./malasanos_summit/main.md). At the conference, I was one of 11 people chosen to give a talk about my research.
+In April 2026, we submitted a abstract to the [Malasanos Conference](./malasanos_summit/main.md). At the conference, I was one of 11 people chosen to give a talk about my research.
 
-After the conference (March 2026 - November 2026), I have:
+After the conference (April 2026 - November 2026), I have:
 - Developed a custom annotation framework that works in Jupyter Notebooks without HTML or Javascript
 - Engineered a pipeline to efficiently extract 12+ factors from the 900,000+ notes
 - Developed agentic systems to assist with extracting factors using Langchain
