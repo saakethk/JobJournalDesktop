@@ -2,7 +2,7 @@
 type: project
 title: Company Project Map
 start_date: 2026-06-01
-end_date: 2026-09-01
+end_date: 2026-11-15
 ---
 
 # Company Project Map
