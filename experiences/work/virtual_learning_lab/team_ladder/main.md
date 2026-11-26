@@ -6,12 +6,10 @@ end_date: 2026-08-01
 ---
 
 # Team Ladder
-Team Ladder was a 4-person team that worked in an agile manner as part of [VLL](../main.md). Our primary objective was to develop and incorporate the word ladder game into Storiza.
+Worked in a 4-person agile team within [VLL](../main.md) to design and integrate an adaptive word ladder game into Storiza.
 
-We started off coming up with the formal requirements and roadmap for our research. We decided to focus it on generating these tailored word ladders for users and presenting it in an engaging format.
+We defined formal research requirements and a product roadmap centered on generating tailored word ladders in an engaging format. Over the following months, we conducted experiments, collected data, and iterated on our generation pipeline—culminating in an accepted abstract at the UF Data Science & Informatics Institute (DSI) Symposium.
 
-We then spent a few months working on actually carrying out the research, gathering data, and improving our methods leading to our eventual abstract that got accepted to the UF Data Science & Informatics Institute (DSI) Symposium. 
-
-Our research was about comparing various methods of generating a word ladder (algorithmic, and various llms). Essentially, we created a benchmark for word ladder generation that we could apply uniformly on various produced word ladders. This poster won the Best Poster Award at the DSI Symposium (Spring 2026).
+Our study compared algorithmic approaches against multiple LLMs using a unified evaluation benchmark for word ladder generation. The resulting poster won the **Best Poster Award** at the Spring 2026 DSI Symposium.
 
 ![The image of the poster submitted to the DSI symposium](./assets/dsi_research_poster.png)

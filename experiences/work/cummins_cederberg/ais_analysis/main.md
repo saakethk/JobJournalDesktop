@@ -6,8 +6,11 @@ end_date: 2026-10-01
 ---
 
 # AIS Analysis Framework
-This is an internal Python module I developed to let the company run data analysis on AIS data for relevant client locations and their reports.
+Built an internal Python module enabling the company to efficiently retrieve and analyze Automatic Identification System (AIS) vessel data for client locations and reporting.
 
-The company tasked me with finding a way to make pulling and analyzing large volumes of data from AccessAIS more efficient.
+Tasked with accelerating data extraction from AccessAIS, I discovered that the dataset is hosted in an AWS bucket and engineered an asynchronous chunked pipeline to query arbitrary time ranges and geographic regions:
+- Fetches raw data in chunks using asynchronous calls and loads each chunk into an in-memory table.
+- Uses GeoPandas to spatially filter out coordinates outside the target client region.
+- Writes filtered records incrementally into a DuckDB database across all chunks in the requested time window.
 
-I started by working out how to retrieve the data programmatically. I learned that AccessAIS stores its data in an AWS bucket, so I wrote a script that uses asynchronous calls to efficiently gather data for any time period and any specific location. The script pulls the data in chunks, ingests each chunk into an in-memory table, and uses geopandas to filter out points outside the relevant region. It then writes the remaining points for that chunk into a DuckDB database and repeats the process for every other chunk in the time period. I also experimented with multithreading to speed up downloads, but found that the bucket's rate limits were the primary bottleneck.
+I also benchmarked multithreaded downloads, identifying upstream bucket rate limits as the primary throughput bottleneck.

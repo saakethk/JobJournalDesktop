@@ -6,14 +6,13 @@ end_date: 2026-12-01
 ---
 
 # Profiling Reader Subgroups using Unsupervised Learning: Linking Maze Comprehension Scores to Oral Reading Fluency (Emerging Scholar Program)
-I was selected to be part of UF's Emerging Scholar Program in January of 2026 with Dr. Leite as my mentor. The major premise of my research was utilizing the data from the Storiza educational platform test runs to identify insights regarding whether maze comprehension scores can be linked back to oral reading fluency.
+Selected for UF's Emerging Scholar Program in January 2026 under the mentorship of Dr. Walter Leite. My research investigated whether maze comprehension scores from Storiza test runs can be used to predict oral reading fluency.
 
-The first step of this was creating a normalized dataset between the three seperate data collection periods. This was due to the three data collection periods having slightly different purposes.
+### Methodology
+1. **Dataset Normalization:** Unified data across three separate collection periods, each originally conducted with slightly different experimental objectives.
+2. **Unsupervised Clustering:** Applied unsupervised learning metrics to the normalized dataset, identifying and characterizing four distinct reader subgroups.
+3. **Predictive Modeling:** Evaluated multiple classifiers—including XGBoost, neural networks, decision trees, and support vector machines (SVMs)—to predict oral reading fluency scores from subgroup classifications.
 
-The second step of this was using unsupervised learning metrics to find groups/clusters within this normalized dataset. We were able to find 4 groups with unique characteristics that we labeled based on their characteristics.
-
-The third step of this involved taking these discovered groups and utilizing a model to attempt to predict their oral reading fluency score. I tested numerous machine learning methods like a XGBoost classifier, simple neural networks, normal decision trees, and a support vector machine.
-
-Overall, we found some promising evidence for predicting this oral reading fluency from those classified groups but likely will continue this investigation with higher resolution data found in the last data collection cohort.
+Our preliminary results show promising predictive signal from the discovered subgroups, with further validation planned using higher-resolution data from the final collection cohort.
 
 ![The image of the poster submitted to the UF Fall Symposium](./assets/Fall_UF_2026_Symposium.jpg)

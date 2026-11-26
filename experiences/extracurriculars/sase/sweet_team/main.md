@@ -6,8 +6,8 @@ end_date: 2026-05-01
 ---
 
 # SWEET Team
-I was part of the Semester Project Team on the SWEET team. As part of this team, we worked on two specific projects:
-1) [AI-Advisor](https://github.com/UF-SASE-Web-Team/AI-Advisor)
-2) [Task Balance App](https://github.com/UF-SASE-Web-Team/Task-Balance-App)
+Collaborated on the Semester Project Team within SASE's SWEET (Software Engineering) program, contributing to two team projects:
+1. [AI-Advisor](https://github.com/UF-SASE-Web-Team/AI-Advisor)
+2. [Task Balance App](https://github.com/UF-SASE-Web-Team/Task-Balance-App)
 
-My specific work was primarily on AI Advisor where I worked on implementing features related to tool calling for the LLM, memory management, and creating custom LLM management endpoints on a FastAPI server.
+My primary focus was on **AI-Advisor**, where I implemented LLM tool-calling capabilities, built conversation memory management, and developed custom LLM management endpoints on a FastAPI backend.

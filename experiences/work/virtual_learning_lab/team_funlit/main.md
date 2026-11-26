@@ -6,6 +6,6 @@ end_date: Present
 ---
 
 # Team Funlit
-Team Funlit was a 2-person team that worked in an agile manner as part of [VLL](../main.md). Our primary objective was to develop a more engaging method of presenting stories.
+Worked in a 2-person agile team within [VLL](../main.md) focused on creating more engaging, interactive story formats for students.
 
-We have thus far developed a prototype for an interactive story experience where you can have questions that the student can answer that guides them them towards a unique path.
+We built a branching interactive story prototype in which comprehension questions guide students down unique narrative paths based on their answers.

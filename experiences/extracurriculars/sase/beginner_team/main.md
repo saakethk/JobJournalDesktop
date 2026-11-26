@@ -6,4 +6,4 @@ end_date: Present
 ---
 
 # SWE Beginner Team
-I was selected to be a beginner team lead for the SASE SWE team. In this role, I help mentor students by hosting short workshops about topics such as databases, ci/cd, and docker. I also provide one-on-one mentoring where I help coach students in devellping their own data science projects.
+Selected as a Beginner Team Lead for the SASE Software Engineering team. In this role, I mentor newer students by leading workshops on databases, CI/CD, and Docker, and provide one-on-one coaching to guide them through building their own data science projects.

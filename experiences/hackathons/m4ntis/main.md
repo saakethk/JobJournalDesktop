@@ -6,6 +6,6 @@ end_date: 2026-09-28
 ---
 
 # M4ntis
-This was a project I worked on at HackGT 13 in the hardware track. It was meant to kind of extend the idea that I worked on in [Baby Quant](../baby_quant/main.md).
+Built at HackGT 13 in the hardware track, extending the core concept I explored in [Baby Quant](../baby_quant/main.md).
 
-M4ntis is a app that we developed to make developing, testing, and deploying a algorithmic trading strategy for stocks. You can read more about it at the [devpost](https://devpost.com/software/m4ntis).
+M4ntis streamlines the end-to-end workflow for developing, backtesting, and deploying algorithmic stock trading strategies. Read more on [Devpost](https://devpost.com/software/m4ntis).

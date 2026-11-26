@@ -6,6 +6,6 @@ end_date: 2026-10-25
 ---
 
 # Takeback
-This was a project I submitted to Gator Hack V. 
+Submitted to Gator Hack V, Takeback is an application that mimics an individual chess player's style—including their time-management patterns—using a custom model trained on their Chess.com game history.
 
-Takeback was a app we built to mimic a players playing style (including their time patterns) based on a custom model we developed trained on a player's chess.com game. You can read more about it at https://devpost.com/software/chessreplay.
+Read more on [Devpost](https://devpost.com/software/chessreplay).

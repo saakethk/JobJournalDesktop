@@ -6,4 +6,4 @@ end_date: Present
 ---
 
 # Turret
-This is a project I started along with two other members (an electrical engineering student and a mechanical engineering student). I worked with both of them to help create a turret that could shoot at items usign low-cost hardware and a monocamera setup where we infer depth and such.
+Co-founded a hardware-software project alongside an electrical engineering student and a mechanical engineering student to build an automated targeting turret using low-cost components and a monocular camera setup with inferred depth estimation.

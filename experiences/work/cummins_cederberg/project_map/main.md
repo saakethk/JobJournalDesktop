@@ -6,21 +6,17 @@ end_date: 2026-11-15
 ---
 
 # Company Project Map
-This was an internal tool I developed that aimed to display all 13+ years of cataloged project information the company had in an internal web app that would allow users to search, filter, and browse the company's projects.
+Developed an internal web application indexing 13+ years of company project records, allowing employees to search, filter, and explore historical projects geographically.
 
-The first month of this project consisted of developing a prototype using map APIs and Kepler.gl to present a powerful and familiar interface for the rest of the company.
+### Prototyping & Data Pipeline
+- **Frontend Prototype (Month 1):** Built an interactive map prototype using mapping APIs and Kepler.gl to give staff an intuitive, familiar interface.
+- **Schema Standardization & Extraction:** Because project record formats had evolved over more than a decade, I designed a unified schema and evaluated regex, traditional ML, and local LLMs for extraction. I selected local LLMs and engineered a fault-tolerant pipeline capable of parsing 13,000+ project documents under resource constraints, featuring:
+  - Checkpointing and progress persistence across failures
+  - Reasoning traces and observability for inferred locations
+  - Efficient batching against Google Cloud's Geocoding API and Mapbox's API
+- **Validation & Feedback Loop:** Spent over a month validating extracted records and built an in-app error-reporting workflow for continuous data improvement.
 
-The next few months worked on data cleaning, and remediation. Essentially, the method in which the company recorded information about projects had evolved in many ways over the years, so I had to go through and develop a standardized schema for which I would get data for. Once I developed this schema based on observations I made about the data, I had to develop a robust pipeline for actually extracting this information.
-
-The extraction part is what took the longest period of time. I tried regex, machine learning, and local LLMs. I ended up sticking with local LLMs but I still had a problem with validation and program efficiency because I had to parse over 13,000 project documents in a reasonable time and resource-constrained environment. I ended up developing a program that could do the following:
-- Log and persist progress when failures occur
-- Provide reasoning and observability into the inferred location
-- Efficiently call the geocoding APIs (Google Cloud's Geocoding API and Mapbox's API)
-
-After running extraction, over a month was spent on validating the outputs and developing a system where users can report errors so that we can continually improve the platform. 
-
-I then went back to the frontend I had initially developed and hooked it up with this cleaned and validated data. I then had my project manager review it and worked in an agile manner to implement various features. This took around 1 more month.
-
-After the app was fully polished, I was tasked with coordinating with the company's IT department to deploy this internally and learned a lot about secure networks, virtual private networks (VPNs), and monitoring inbound/outbound traffic. 
-
-We eventually ended up deploying the app officially in the first week of November and I was able to present it over 100 employees at the company's weekly coordination meetings. 
+### Integration & Deployment
+- Connected the validated dataset to the frontend and iterated with my project manager in an agile workflow for roughly one month.
+- Partnered with the IT department to deploy the application internally, gaining hands-on experience with secure networks, VPNs, and inbound/outbound traffic monitoring.
+- Officially launched the app in the first week of November and presented it to 100+ employees at the company's weekly coordination meeting.

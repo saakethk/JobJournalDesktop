@@ -6,6 +6,6 @@ end_date: 2026-10-18
 ---
 
 # Heron
-This is my second time participating in Swamphacks XII. It is a project that was made to address a track made by [Sperry Tech](https://sperrytech.ai).
+Built at SwampHacks XII (my second SwampHacks) for the [Sperry Tech](https://sperrytech.ai) sponsored track.
 
-Heron is an IOS app that was made to help provide realtime-monitoring for over 300 job sites in Florida. You can read more about this at the [devpost](https://devpost.com/software/crewsafe).
+Heron is an iOS application that provides real-time safety and operational monitoring across 300+ job sites in Florida. Read more on [Devpost](https://devpost.com/software/crewsafe).

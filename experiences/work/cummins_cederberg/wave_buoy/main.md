@@ -6,21 +6,20 @@ end_date: Present
 ---
 
 # BuoyGrid
-This was the first project assigned to me at [Cummins Cederberg](../main.md). It was quite different from my experience thus far because it dealt with hardware alongside software.
+Assigned as my first project at [Cummins Cederberg](../main.md), BuoyGrid marked my first foray into combining hardware and embedded systems with software engineering.
 
-Essentially, I was told that the company spent a lot of money (up to $10,000 sometimes) on instrumentation that could measure metrics about waves. Because of this high cost, the company wanted to investigate whether they could develop their own wave buoy to provide the same data at a much lower cost.
+Commercial wave-measurement instrumentation can cost up to $10,000, so the company tasked me with investigating a low-cost, modular alternative. Building on open-source designs like [OpenMetBuoy](https://openmetbuoy-arctic.com/omb.html), I designed a custom prototype focused on modularity and ease of assembly.
 
-It was based on existing open-source implementations such as (OpenMetBuoy)[https://openmetbuoy-arctic.com/omb.html] but aimed to add adjustments that would make it more modular and easier to build.
+### R&D Phase (May–July)
+- Studied sensor drift, Kalman filtering, and signal preprocessing techniques.
+- Wrote embedded C++ firmware on a Raspberry Pi Pico.
+- Designed and tested circuits in simulation software and on physical breadboards.
+- Interfaced with sensors over I2C and UART protocols.
 
-The first few months (May-July) of the project consisted of me:
-- Learning about sensor drift, Kalman filters, and preprocessing
-- Experimenting with embedded systems development in C++ with a Raspberry Pi Pico
-- Building out circuits with simulation software and physically on a breadboard
-- Communication protocols like I2C and UART for reading and processing sensor data
-
-I then spent around 1 month during the school-year (November) finishing the initial prototype which we deployed in a tidally influenced river located around St. Augustine. Finishing up the prototype involved the following:
-- Finalizing a electronic circuit and assembling it on a breadboard (I soldered)
-- Calibrating and validating sensor data to measure error in the utilized sensor (compared ISM3303DHCX and MPU9250)
-- Created power management system that is able to effectively handle switching between three independent energy sources (solar, usb, and 18650 lithium-ion cells)
-- Postprocessed the 2,520,000+ individual datapoints we got from deploying the buoy for 7 hours, recording 6-axis data at 100hz
+### Field Prototype & Deployment (November)
+Completed and deployed the initial prototype in a tidally influenced river near St. Augustine:
+- Finalized the circuit schematic and soldered the hardware assembly.
+- Calibrated and benchmarked IMU sensors (comparing the ISM3303DHCX and MPU9250) to quantify measurement error.
+- Built a power management system capable of switching seamlessly across three independent sources: solar, USB, and 18650 lithium-ion cells.
+- Post-processed 2,520,000+ data points collected over a 7-hour deployment recording 6-axis motion at 100 Hz.
 
