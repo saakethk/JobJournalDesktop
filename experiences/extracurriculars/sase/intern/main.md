@@ -1,5 +1,5 @@
 ---
-type: extracurricular
+type: team
 title: SASE Intern
 start_date: 2025-08-01
 end_date: 2025-12-01

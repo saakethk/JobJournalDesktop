@@ -2,8 +2,7 @@
 type: institution
 title: University of Florida
 start_date: 2025-08-01
-end_date: Present
-expected_graduation: 2029-05
+end_date: 2029-05-01
 ---
 
 # University of Florida
