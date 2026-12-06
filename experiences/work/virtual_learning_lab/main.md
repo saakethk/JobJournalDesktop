@@ -1,6 +1,6 @@
 ---
-type: experience
-role: Research Developer
+type: work
+title: Research Developer
 company: Virtual Learning Lab, University of Florida
 location: Gainesville, FL
 start_date: 2025-08-01

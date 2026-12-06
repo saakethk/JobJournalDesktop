@@ -1,6 +1,6 @@
 ---
-type: experience
-role: Data Science Researcher
+type: work
+title: Data Science Researcher
 company: ENGRAFT Lab, University of Florida
 location: Gainesville, FL
 start_date: 2026-01-01
