@@ -1,0 +1,2 @@
+Given a job description, extract the job title, company, and requirements. 
+All recommended skills, and qualifications should be treated as formal requirements.

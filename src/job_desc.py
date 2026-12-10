@@ -3,6 +3,8 @@
 from pydantic import BaseModel
 from langchain_core.prompts import ChatPromptTemplate
 
+from prompt_reader import Prompt
+
 class JobDescState(BaseModel):
     """ Relevant extracted details from job description """
     job_title: str
@@ -15,13 +17,16 @@ class JobDescParser:
     def __init__(self, llm):
         # construct the pipeline once
 
-        
         prompt = ChatPromptTemplate.from_messages([
-            ("system", "Given a job description, extract the job title, company, and requirements. All recommended skills, and qualifications should be treated as formal requirements."),
+            ("system", Prompt.get("job_desc")),
             ("human", "{job_text}"),
         ])
-        job_desc_structure = llm.with_structured_output(JobDescState)
-        job_desc_extractor = prompt | job_desc_structure
+        pipeline = prompt | llm.with_structured_output(JobDescState)
+        self.parse = pipeline
+
+    def parse(self, desc: str) -> JobDescState:
+
+        return self.parse.invoke(desc)
 
 
 if __name__ == "__main__":
