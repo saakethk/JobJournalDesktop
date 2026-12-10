@@ -19,5 +19,5 @@ if __name__ == "__main__":
         job_desc = f.read()
 
     parsed_desc = JobDescParser(llm).parse(job_desc)
-    
+
     print(parsed_desc)
