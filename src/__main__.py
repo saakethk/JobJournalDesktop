@@ -1,7 +1,9 @@
 """ For testing full pipeline """
 
 from langchain_openai import ChatOpenAI
-from src.job_desc import JobDescParser
+
+from .pipeline.desc_parser import JobDescParser
+from .memory import Memory
 
 if __name__ == "__main__":
 
@@ -21,3 +23,7 @@ if __name__ == "__main__":
     parsed_desc = JobDescParser(llm).parse(job_desc)
 
     print(parsed_desc)
+
+    mem = Memory("experiences")
+    exps = mem.read_all()
+    print(exps)
