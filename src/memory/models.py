@@ -56,8 +56,7 @@ class ExpDoc(BaseModel):
 
     metadata: Meta
     content: str
-    associated: list[ExpDoc] = Field(default_factory=list)
-    parent: Optional[Any] = None
+    parent: Optional[ExpDoc | ExpContainer] = None
 
     def __init__(self, text: str, **kwargs):
 
