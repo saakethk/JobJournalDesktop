@@ -1,7 +1,7 @@
 """ Defines main class interface for reading and writing memory """
 
 import re
-from typing import Optional
+from typing import Any, Optional
 from pathlib import Path
 
 from .models import ExpContainer, ExpDoc
@@ -14,7 +14,7 @@ class Memory:
         self.path = Path(path)
         self.exps = self.__load_experiences(self.path)
 
-    def __load_experiences(self, root: Path, parent: Optional[ExpDoc | ExpContainer] = None) -> list[ExpContainer | ExpDoc]:
+    def __load_experiences(self, root: Path, parent: Optional[ExpDoc | ExpContainer] = None) -> list[ExpDoc]:
         # loades experiences with hierarchy
 
         all_exps: list[ExpContainer | ExpDoc] = []
@@ -27,5 +27,24 @@ class Memory:
 
         return all_exps
 
-    def read_all(self) -> list[ExpContainer | ExpDoc]:
-        return self.exps
+    @staticmethod
+    def _matches(exp: ExpDoc, filters: dict[str, Any]) -> bool:
+        for key, expected in filters.items():
+            actual = getattr(exp, key)
+            if key == "metadata" and isinstance(expected, dict):
+                if not all(getattr(actual, mk, None) == mv for mk, mv in expected.items()):
+                    return False
+            elif actual != expected:
+                return False
+        return True
+
+    def read_all(self, **filters: Any) -> list[ExpDoc]:
+        """ Return all loaded experiences, optionally filtered by ExpDoc fields """
+        if not filters:
+            return self.exps
+
+        invalid = set(filters) - set(ExpDoc.model_fields)
+        if invalid:
+            raise ValueError(f"Invalid ExpDoc filter field(s): {sorted(invalid)}")
+
+        return [exp for exp in self.exps if self._matches(exp, filters)]
