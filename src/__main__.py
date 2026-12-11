@@ -5,7 +5,7 @@ from pprint import pprint
 
 from .pipeline.desc_parser import JobDescParser
 from .pipeline.ranker import Ranker
-from .memory import Memory
+from .memory import Memory, get_exp_types
 
 if __name__ == "__main__":
 
@@ -27,18 +27,16 @@ if __name__ == "__main__":
     # print(parsed_desc)
 
     mem = Memory("experiences")
-    exps = mem.read_all(metadata={"type": "project"})
-
-    # for exp in exps:
-        # print(exp.metadata.title)
-
-    # print(exps)
-    # print(len(exps))
-
     ranker = Ranker()
-    res = ranker.rank(parsed_desc, exps)
-    for r in res:
-        print(r.exp.metadata.title)
+
+    exps = {}
+    for t in get_exp_types():
+        e = mem.read_all(metadata={"type": t})
+
+        res = ranker.rank(parsed_desc, e)
+        print(t)
+        for r in res:
+            print(f"{r.exp.metadata.title} ({r.score})")
 
     pass
 

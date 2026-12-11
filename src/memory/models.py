@@ -1,14 +1,19 @@
 """ Defines the typing models for different forms of experiences"""
 
 from __future__ import annotations
-from typing import Literal, Optional, Any
+from typing import Literal, Optional, Any, get_args
 from pydantic import BaseModel, Field
 import re
+
+ExpTypes = Literal["course", "extracurricular", "team", "project", "education", "work"]
+
+def get_exp_types() -> list[str]:
+    return get_args(ExpTypes)
 
 class Meta(BaseModel):
     """ Base metadata parsed from experience markdown frontmatter """
 
-    type: Literal["course", "extracurricular", "team", "project", "education", "work"]
+    type: ExpTypes
     title: str
     start_date: str
     end_date: str
