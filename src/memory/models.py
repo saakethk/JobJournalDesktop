@@ -16,7 +16,7 @@ class Meta(BaseModel):
     type: ExpTypes
     title: str
     start_date: str
-    end_date: str
+    end_date: Optional[str] = None
 
     @staticmethod
     def _parse_frontmatter(text: str) -> dict[str, str]:
@@ -61,7 +61,6 @@ class ExpDoc(BaseModel):
 
     metadata: Meta
     content: str
-    parent: Optional[ExpDoc | ExpContainer] = None
 
     def __init__(self, text: str, **kwargs):
 
