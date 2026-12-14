@@ -1,5 +1,5 @@
 ---
-type: education
+type: personal education
 title: Coursera
 start_date: 2025-08-01
 ---

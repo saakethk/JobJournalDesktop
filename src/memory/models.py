@@ -5,7 +5,7 @@ from typing import Literal, Optional, Any, get_args
 from pydantic import BaseModel, Field
 import re
 
-ExpTypes = Literal["course", "extracurricular", "team", "project", "education", "work"]
+ExpTypes = Literal["course", "extracurricular", "team", "project", "education", "personal education", "work"]
 
 def get_exp_types() -> list[str]:
     return get_args(ExpTypes)
@@ -47,13 +47,6 @@ class CompanyMeta(Meta):
     type: str = "work"
     company: str
     location: str
-
-
-class ExpContainer(BaseModel):
-    """ Directory node representing a category or parent experience folder """
-
-    name: str
-    parent: Optional[Any] = None
 
 
 class ExpDoc(BaseModel):
