@@ -21,7 +21,7 @@ class Memory:
         dir_exceptions = set(["assets"])
         self.not_reserved_dir = lambda x: x.is_dir() and x.name not in dir_exceptions
 
-        file_exceptions = set(["links.json", "meta.json"])
+        file_exceptions = set(["links.json", "meta.json", "profile.json"])
         self.not_reserved_file = lambda x: x.is_file() and x.name not in file_exceptions
 
         # stores files that are purely containers
@@ -103,6 +103,15 @@ class Memory:
 
                 self.type_graph[doc.metadata.type].append(child_key)
                 self.parent_graph[parent_key].append(child_key)
+
+    def get_reserved(self, alias: str) -> dict:
+        """ Returns data in special file associated with alias """
+
+        alias = f"{alias}.json"
+        if alias in self.reserved_file_info:
+            return self.reserved_file_info[alias]
+
+        raise Exception(f"Special file '{alias}' not found in root of experiences directory")
 
     def get_category(self, category: ExpTypes) -> list[ExpDoc]:
         """ Gets the experiences associated with a specific category """
