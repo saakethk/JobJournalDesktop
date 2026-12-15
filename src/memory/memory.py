@@ -94,7 +94,7 @@ class Memory:
                 self.child_graph[child_key] = parent_key
 
                 with open(path, "r", encoding="utf-8") as file:
-                    doc = ExpDoc(file.read())
+                    doc = ExpDoc(child_key, file.read())
 
                 self.docs[child_key] = doc
 

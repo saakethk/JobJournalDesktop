@@ -33,6 +33,8 @@ class Meta(BaseModel):
             parsed = cls._parse_frontmatter(text)
             if parsed.get("type") == "work":
                 return super().__new__(CompanyMeta)
+            if parsed.get("type") == "education":
+                return super().__new__(EducationMeta)
         return super().__new__(cls)
 
     def __init__(self, text: str | None = None, **kwargs):
@@ -49,13 +51,21 @@ class CompanyMeta(Meta):
     location: str
 
 
+class EducationMeta(Meta):
+    """ Metadata for education experiences """
+
+    type: str = "education"
+    degree: str
+
+
 class ExpDoc(BaseModel):
     """ Parsed experience document with metadata, content, and hierarchy """
 
+    id: str
     metadata: Meta
     content: str
 
-    def __init__(self, text: str, **kwargs):
+    def __init__(self, id: str, text: str, **kwargs):
 
         extracted = re.search(r"---(.+?)---(.+)", text.strip(), re.DOTALL)
         if not extracted:
