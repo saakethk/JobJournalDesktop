@@ -1,4 +1,4 @@
-""" Take job description and parse relevant attributes from it """
+""" Schemas for description parsers """
 
 from pydantic import BaseModel
 

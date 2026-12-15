@@ -1,0 +1,1 @@
+mtplx serve --model mtplx-qwen35-4b-optimized-speed --port 8000

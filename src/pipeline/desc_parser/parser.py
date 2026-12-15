@@ -10,17 +10,16 @@ class JobDescParser:
     """ Parses relevant attributes from the job description """
 
     def __init__(self, llm):
-        self.llm = llm
-        self.pipe = self.__construct_pipeline()
+        self.pipe = self.__construct_pipeline(llm)
 
-    def __construct_pipeline(self):
+    def __construct_pipeline(self, llm):
         # construct pipeline with prompt and state
 
         prompt = ChatPromptTemplate.from_messages([
             ("system", Prompt.get("job_desc")),
             ("human", "{job_text}"),
         ])
-        return (prompt | self.llm.with_structured_output(ParsedJobDesc))
+        return (prompt | llm.with_structured_output(ParsedJobDesc))
 
     @profile
     def parse(self, desc: str) -> ParsedJobDesc:
