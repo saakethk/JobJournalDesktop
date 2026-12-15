@@ -1,11 +1,10 @@
 """ For testing full pipeline """
 
 from langchain_openai import ChatOpenAI
+from sentence_transformers import CrossEncoder
 from pprint import pprint
 
-from .pipeline.desc_parser import JobDescParser
-from .pipeline.ranker import Ranker
-from .memory import Memory, get_exp_types
+from .pipeline import Pipeline
 
 if __name__ == "__main__":
 
@@ -17,26 +16,12 @@ if __name__ == "__main__":
         extra_body={"chat_template_kwargs": {"enable_thinking": False}}
     )
 
+    cross_encoder = CrossEncoder("Qwen/Qwen3-Reranker-0.6B")
+
     # sample job description
     JOB_DESC_PATH = "data/example_job_desc.txt"
     with open(JOB_DESC_PATH, "r") as f:
         job_desc = f.read()
 
-    parsed_desc = JobDescParser(llm).parse(job_desc)
-
-    # print(parsed_desc)
-
-    mem = Memory("experiences")
-    ranker = Ranker()
-
-    ranked_cat_exps = {}
-    for cat in get_exp_types():
-        exps = mem.get_category(cat)
-        ranked_exps = ranker.rank_exps(parsed_desc, exps)
-        ranked_cat_exps[cat] = ranked_exps
-        print(cat)
-        print(ranked_exps)
-
-    print(ranked_cat_exps)
-    print(ranked_cat_exps["work"])
-
+    pipe = Pipeline(llm, cross_encoder)
+    pipe.gen_resume(job_desc)

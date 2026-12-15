@@ -1,9 +1,7 @@
 """ Rank candidate experiences by relevance to a parsed job description """
 
 from typing import Optional
-
 import torch
-from sentence_transformers import CrossEncoder
 
 from ...memory import ExpDoc
 from ...utils import Prompt, profile
@@ -15,14 +13,8 @@ from .models import RankedExp, RankedBullet
 class Ranker:
     """ Reranks candidate experiences against job requirements using a cross-encoder """
 
-    def __init__(
-        self,
-        model_name: str = "Qwen/Qwen3-Reranker-0.6B",
-    ):
-        self.model = CrossEncoder(
-            model_name,
-            prompts={"exps": Prompt.get("exp_ranker"), "bullets": Prompt.get("bullet_ranker")}
-        )
+    def __init__(self, cross_encoder):
+        self.model = cross_encoder
 
     @staticmethod
     def __format_query(desc: ParsedJobDesc) -> str:
@@ -58,7 +50,7 @@ class Ranker:
             documents,
             activation_fn=torch.nn.Sigmoid(),
             top_k=top_k,
-            prompt_name="exps"
+            prompt=Prompt.get("exp_ranker")
         )
 
         return [
@@ -75,7 +67,7 @@ class Ranker:
         desc: ParsedJobDesc,
         bullets: list[Bullet],
         top_k: Optional[int] = None,
-    ) -> list[RankedExp]:
+    ) -> list[RankedBullet]:
         """ Rank bullets by descending relevance to the job description """
 
         if not bullets:
@@ -88,7 +80,7 @@ class Ranker:
             documents,
             activation_fn=torch.nn.Sigmoid(),
             top_k=top_k,
-            prompt_name="bullets"
+            prompt=Prompt.get("bullet_ranker")
         )
 
         return [
