@@ -26,22 +26,17 @@ if __name__ == "__main__":
 
     # print(parsed_desc)
 
-    def generate_bullet_points():
-        
-
     mem = Memory("experiences")
-    print(mem.docs["cummins_cederberg"])
-    for exp in mem.get_children("cummins_cederberg"):
+    ranker = Ranker()
 
+    ranked_cat_exps = {}
+    for cat in get_exp_types():
+        exps = mem.get_category(cat)
+        ranked_exps = ranker.rank_exps(parsed_desc, exps)
+        ranked_cat_exps[cat] = ranked_exps
+        print(cat)
+        print(ranked_exps)
 
-    # ranker = Ranker()
-
-    # ranked_cat_exps = {}
-    # for cat in get_exp_types():
-    #     exps = mem.get_category(cat)
-    #     ranked_exps = ranker.rank(parsed_desc, exps)
-    #     ranked_cat_exps[cat] = ranked_exps
-
-    # print(ranked_cat_exps)
-    # print(ranked_cat_exps["work"])
+    print(ranked_cat_exps)
+    print(ranked_cat_exps["work"])
 
