@@ -15,5 +15,5 @@ class RankedExp(BaseModel):
 class RankedBullet(BaseModel):
     """ Bullet paired with its cross-encoder relevance score """
 
-    exp: Bullet
+    bullet: Bullet
     score: float

@@ -7,8 +7,12 @@ from ...memory import get_exp_types, ExpTypes
 from ..bullets_gen import Bullet
 
 @dataclass
-class SectionItem:
+class WorkItem:
     title: str
+    company: str
+    location: str
+    start_date: datetime
+    end_date: datetime
     bullets: list[Bullet]
 
 @dataclass
@@ -22,7 +26,7 @@ class EducationItem:
 @dataclass
 class Section:
     title: str
-    items: list[SectionItem | EducationItem]
+    items: list[WorkItem | EducationItem]
 
 @dataclass
 class Header:

@@ -35,6 +35,8 @@ class Meta(BaseModel):
                 return super().__new__(CompanyMeta)
             if parsed.get("type") == "education":
                 return super().__new__(EducationMeta)
+            if parsed.get("type") == "project":
+                return super().__new__(ProjectMeta)
         return super().__new__(cls)
 
     def __init__(self, text: str | None = None, **kwargs):
@@ -58,6 +60,13 @@ class EducationMeta(Meta):
     degree: str
 
 
+class ProjectMeta(Meta):
+    """ Metadata for project experiences """
+
+    type: str = "project"
+    link: Optional[str] = None
+
+
 class ExpDoc(BaseModel):
     """ Parsed experience document with metadata, content, and hierarchy """
 
@@ -73,6 +82,6 @@ class ExpDoc(BaseModel):
 
         raw_metadata, content = extracted.group(1), extracted.group(2).strip()
 
-        super().__init__(metadata=Meta(raw_metadata), content=content, **kwargs)
+        super().__init__(id=id, metadata=Meta(raw_metadata), content=content, **kwargs)
 
         

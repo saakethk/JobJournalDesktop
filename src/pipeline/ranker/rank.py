@@ -85,7 +85,7 @@ class Ranker:
 
         return [
             RankedBullet(
-                exp=bullets[entry["corpus_id"]],
+                bullet=bullets[entry["corpus_id"]],
                 score=float(entry["score"]),
             )
             for entry in rankings
