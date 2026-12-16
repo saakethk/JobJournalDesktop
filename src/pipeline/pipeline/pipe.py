@@ -4,7 +4,7 @@ from ...memory import Memory, ExpDoc
 from ..bullets_gen import BulletsGenerator, Bullet
 from ..ranker import Ranker
 from ..desc_parser import JobDescParser, ParsedJobDesc
-from .models import Resume, Header, Section, EducationItem, WorkItem
+from .models import Resume, Header, Section, EducationItem, WorkItem, ProjectItem
 
 # TODO: Handle more than one level of experiences for creatign bulelt points for work items and others
 
@@ -66,7 +66,7 @@ class Pipeline:
 
             bullets: list[Bullet] = []
             for child_exp in child_exps:
-                bullets.extend(self.bullets.gen(job_desc, child_exp).bullets)
+                bullets.extend(self.bullets.gen_bullets(job_desc, child_exp).bullets)
     
             if len(bullets) > 1:
                 # ranks bullets associated with experience
@@ -91,38 +91,20 @@ class Pipeline:
         if len(exps) > max_items:
             # ranks work exps
             ranked_exps = self.ranker.rank_exps(job_desc, exps)
-            exps = [item.exp for item in ranked_exps]
+            exps = [item.exp for item in ranked_exps[:max_items]]
 
         return Section(title="Experience", items=[create_work_item(exp) for exp in exps])
 
-    def __create_projects(self, job_desc: ParsedJobDesc, max_bullets: int, max_items: int) -> Section:
+    def __create_projects(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
         # create work section for resume
 
-        def create_project_item(item: ExpDoc) -> EducationItem:
-
-            project_item
-            child_exps = self.mem.get_children(item.id)
-
-            bullets: list[Bullet] = []
-            for child_exp in child_exps:
-                bullets.extend(self.bullets.gen(job_desc, child_exp).bullets)
-    
-            if len(bullets) > 1:
-                # ranks bullets associated with experience
-                ranked_bullets = self.ranker.rank_bullets(job_desc, bullets)
-                bullets = [item.bullet for item in ranked_bullets]
-
-            if len(bullets) > max_bullets:
-                # limit bullet points
-                bullets = bullets[:max_bullets]
-
-            return WorkItem(
+        def create_project_item(item: ExpDoc) -> ProjectItem:
+            return ProjectItem(
                 title=item.metadata.title,
-                company=item.metadata.company,
-                location=item.metadata.location,
                 start_date=item.metadata.start_date,
                 end_date=item.metadata.end_date,
-                bullets=bullets
+                link=item.metadata.link,
+                summary=self.bullets.gen_summary(job_desc, item).summary
             )
 
         projs = self.mem.get_category("project")
@@ -131,9 +113,9 @@ class Pipeline:
         if len(projs) > max_items:
             # ranks proj exps
             ranked_projs = self.ranker.rank_exps(job_desc, projs)
-            projs = [item.exp for item in ranked_projs]
+            projs = [item.exp for item in ranked_projs[:max_items]]
 
-        return Section(title="Experience", items=[create_project_item(exp) for exp in projs])
+        return Section(title="Projects", items=[create_project_item(exp) for exp in projs])
 
     def gen_resume(self, job_desc: str) -> Resume:
         # generates resume from raw job description
@@ -150,6 +132,6 @@ class Pipeline:
         work = self.__create_work(parsed_job_desc, 3, 3)
         print(work)
 
-        projs = self.__create_projects(parsed_job_desc, 3, 3)
+        projs = self.__create_projects(parsed_job_desc, 3)
         print(projs)
 

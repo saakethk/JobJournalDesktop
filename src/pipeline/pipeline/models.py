@@ -24,6 +24,14 @@ class EducationItem:
     relevant_courses: list[str]
 
 @dataclass
+class ProjectItem:
+    title: str
+    start_date: datetime
+    end_date: datetime
+    summary: str
+    link: str
+
+@dataclass
 class Section:
     title: str
     items: list[WorkItem | EducationItem]

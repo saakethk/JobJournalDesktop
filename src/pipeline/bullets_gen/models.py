@@ -25,3 +25,6 @@ class Bullet(BaseModel):
 
 class Bullets(BaseModel):
     bullets: list[Bullet] = Field(description="A list of factually grounded bullets")
+
+class Summary(BaseModel):
+    summary: str = Field(description="A summary of a experience")
