@@ -37,6 +37,8 @@ class Meta(BaseModel):
                 return super().__new__(EducationMeta)
             if parsed.get("type") == "project":
                 return super().__new__(ProjectMeta)
+            if parsed.get("type") == "extracurricular":
+                return super().__new__(ExtracurricularMeta)
         return super().__new__(cls)
 
     def __init__(self, text: str | None = None, **kwargs):
@@ -65,6 +67,13 @@ class ProjectMeta(Meta):
 
     type: str = "project"
     link: Optional[str] = None
+
+
+class ExtracurricularMeta(Meta):
+    """ Metadata for project experiences """
+
+    type: str = "extracurricular"
+    role: str
 
 
 class ExpDoc(BaseModel):

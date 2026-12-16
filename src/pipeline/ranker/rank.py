@@ -114,7 +114,7 @@ class Ranker:
 
         return [
             RankedSkill(
-                bullet=skills[entry["corpus_id"]],
+                skill=skills[entry["corpus_id"]],
                 score=float(entry["score"]),
             )
             for entry in rankings

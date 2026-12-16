@@ -1,5 +1,6 @@
 ---
 type: extracurricular
+role: Beginner Team Lead
 title: SASE
 start_date: 2025-08-01
 end_date: Present

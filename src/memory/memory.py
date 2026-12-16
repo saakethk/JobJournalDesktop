@@ -21,7 +21,7 @@ class Memory:
         dir_exceptions = set(["assets"])
         self.not_reserved_dir = lambda x: x.is_dir() and x.name not in dir_exceptions
 
-        file_exceptions = set(["links.json", "meta.json", "profile.json"])
+        file_exceptions = set(["links.json", "meta.json", "profile.json", "skills.json"])
         self.not_reserved_file = lambda x: x.is_file() and x.name not in file_exceptions
 
         # stores files that are purely containers

@@ -1,5 +1,6 @@
 ---
 type: extracurricular
+role: Technical Vice President
 title: Gator LLM
 start_date: 2026-10-01
 end_date: Present
