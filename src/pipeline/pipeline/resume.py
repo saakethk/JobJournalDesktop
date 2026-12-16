@@ -1,46 +1,70 @@
 """ Defines functions for generating a resume """
 
-from .
+from typing import Any, Optional
 
-def __create_header(self) -> Header:
+from ...memory import Memory, ExpDoc
+from ..ranker import Ranker
+from ..desc_parser import ParsedJobDesc
+from .models import (
+    Header, Section,
+    SkillItem, EducationItem
+)
+
+def process_list(given: list[Any], key: str, max_size: int) -> list[str]:
+    # truncate list and unpack item to return just str
+    return [getattr(item, key, None) for item in (given[:max_size] if len(given) > max_size else given)]
+
+def create_header(mem: Memory) -> Header:
     # creates header for resume
 
-    profile = self.mem.get_reserved("profile")
-    links = self.mem.get_reserved("links")
+    profile = mem.get_reserved("profile")
+    links = mem.get_reserved("links")
     del links["type"]
 
-    return Header(
-        name=f"{profile['first_name']} {profile['last_name']}",
-        links=links
-    )
+    return Header(name=f"{profile['first_name']} {profile['last_name']}",
+                  links=links)
 
-def __create_skills(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
-    # creates skills section for resume
+def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, ranker: Ranker, **kwargs) -> Optional[Section]:
+    # creates general section for resume
 
-    skills = self.mem.get_reserved("skills")
-    del skills["type"]
+    def _create_skills(max_skills: int) -> list[SkillItem]:
+        return [
+            SkillItem(
+                title=skill_list_name, 
+                items=process_list(ranker.rank_skills(desc, skill_list_items), max_skills)
+            ) for skill_list_name, skill_list_items in mem.get_reserved("skills") if skill_list_name != "type"
+        ]
 
-    skill_lists: list[SkillItem] = []
-    for list_name, list_items in skills.items():
+    def _create_education(max_courses: int) -> list[EducationItem]:
+        return [
+            EducationItem(
+                title=item.metadata.title,
+                degree_type=item.metadata.degree,
+                start_date=item.metadata.start_date,
+                end_date=item.metadata.end_date,
+                relevant_courses=[course.metadata.title for course in courses]
+            ) for item in ranker.rank_exps(desc, mem.get_category("education"))
+        ]
 
-        ranked_skills = self.ranker.rank_skills(job_desc, list_items)
-        if len(ranked_skills) > max_items:
-            ranked_skills = ranked_skills[:max_items]
+    match category:
+        case "skills":
+            return _create_skills(**kwargs)
+        case "education":
 
-        skill_lists.append(SkillItem(title=list_name, items=ranked_skills))
 
-    return Section("Skills", skill_lists)
 
-def __create_education(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
+    return Section(title=name, items=[])
+
+
+def __create_education(self, mem: Memory, ranker: Ranker, job_desc: ParsedJobDesc, max_items: int) -> Section:
     # creates education section for resume
 
     def create_education_item(item: ExpDoc) -> EducationItem:
 
-        courses = self.mem.get_children(item.id)
+        courses = mem.get_children(item.id)
 
         if len(courses) > 1:
-            # ranks course exps
-            ranked_courses = self.ranker.rank_exps(job_desc, courses)
+            ranked_courses = ranker.rank_exps(job_desc, courses)
             courses = [item.exp for item in ranked_courses]
 
         return EducationItem(
