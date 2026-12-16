@@ -17,3 +17,9 @@ class RankedBullet(BaseModel):
 
     bullet: Bullet
     score: float
+
+class RankedSkill(BaseModel):
+    """ Skill paired with its cross-encoder relevance score """
+
+    skill: str
+    score: float

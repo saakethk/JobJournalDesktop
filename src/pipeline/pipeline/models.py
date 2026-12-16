@@ -32,9 +32,14 @@ class ProjectItem:
     link: str
 
 @dataclass
+class SkillItem:
+    title: str
+    items: list[str]
+
+@dataclass
 class Section:
     title: str
-    items: list[WorkItem | EducationItem]
+    items: list[WorkItem | EducationItem | SkillItem]
 
 @dataclass
 class Header:

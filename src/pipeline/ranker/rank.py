@@ -7,7 +7,7 @@ from ...memory import ExpDoc
 from ...utils import Prompt, profile
 from ..desc_parser import ParsedJobDesc
 from ..bullets_gen import Bullet
-from .models import RankedExp, RankedBullet
+from .models import RankedExp, RankedBullet, RankedSkill
 
 
 class Ranker:
@@ -86,6 +86,35 @@ class Ranker:
         return [
             RankedBullet(
                 bullet=bullets[entry["corpus_id"]],
+                score=float(entry["score"]),
+            )
+            for entry in rankings
+        ]
+
+    @profile
+    def rank_skills(
+        self,
+        desc: ParsedJobDesc,
+        skills: list[str],
+        top_k: Optional[int] = None,
+    ) -> list[RankedSkill]:
+        """ Rank skills by descending relevance to the job description """
+
+        if not skills:
+            return []
+
+        query = self.__format_query(desc)
+        rankings = self.model.rank(
+            query,
+            skills,
+            activation_fn=torch.nn.Sigmoid(),
+            top_k=top_k,
+            prompt=Prompt.get("skill_ranker")
+        )
+
+        return [
+            RankedSkill(
+                bullet=skills[entry["corpus_id"]],
                 score=float(entry["score"]),
             )
             for entry in rankings

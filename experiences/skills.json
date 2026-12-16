@@ -1,0 +1,6 @@
+{
+    "type": "skills",
+    "Languages": ["Python", "C++", "Typescript", "Java", "SQL"],
+    "Frameworks/Libraries": ["Pytorch", "LangChain", "Numpy", "Pandas", "FastAPI", "Tensorflow"],
+    "Tools": ["Github", "AWS", "GCP", "Ollama", "Docker", "Linux", "Jupyter Notebooks", "Antigravity", "Codex", "VS Code"]
+}

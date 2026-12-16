@@ -4,7 +4,7 @@ from ...memory import Memory, ExpDoc
 from ..bullets_gen import BulletsGenerator, Bullet
 from ..ranker import Ranker
 from ..desc_parser import JobDescParser, ParsedJobDesc
-from .models import Resume, Header, Section, EducationItem, WorkItem, ProjectItem
+from .models import Resume, Header, Section, EducationItem, WorkItem, ProjectItem, SkillItem
 
 # TODO: Handle more than one level of experiences for creatign bulelt points for work items and others
 
@@ -27,6 +27,23 @@ class Pipeline:
             name=f"{profile['first_name']} {profile['last_name']}",
             links=links
         )
+
+    def __create_skills(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
+        # creates skills section for resume
+
+        skills = self.mem.get_reserved("skills")
+        del skills["type"]
+
+        skill_lists: list[SkillItem] = []
+        for list_name, list_items in skills.items():
+
+            ranked_skills = self.ranker.rank_skills(job_desc, list_items)
+            if len(ranked_skills) > max_items:
+                ranked_skills = ranked_skills[:max_items]
+
+            skill_lists.append(SkillItem(title=list_name, items=ranked_skills))
+
+        return Section("Skills", skill_lists)
 
     def __create_education(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
         # creates education section for resume
@@ -128,6 +145,9 @@ class Pipeline:
 
         edu = self.__create_education(parsed_job_desc, 2)
         print(edu)
+
+        skills = self.__create_skills(parsed_job_desc, 7)
+        print(skills)
 
         work = self.__create_work(parsed_job_desc, 3, 3)
         print(work)
