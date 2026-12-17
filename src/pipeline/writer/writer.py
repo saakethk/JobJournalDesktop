@@ -1,16 +1,13 @@
-""" Generates bullet points based on experiences """
 
 from langchain_core.prompts import ChatPromptTemplate
 
 from ...utils import Prompt, profile
 from ...memory import ExpDoc
-from ..desc_parser import ParsedJobDesc
+from ..ingest import ParsedJobDesc
 from .models import Bullets, Summary, CoverLetter
 
-# TODO: combine desc parser into this as well
-
 class Writer:
-    """ Parses relevant attributes from the job description """
+    """ Helps to write bullet points, summaries, and cover letter """
 
     def __init__(self, llm):
         self.bullets_pipe = self.__construct_bullets_pipeline(llm)
@@ -46,18 +43,21 @@ class Writer:
 
     @profile
     def gen_bullets(self, job_desc: ParsedJobDesc, exp: ExpDoc) -> Bullets:
+        """ Generates bullet points for a specific experience """
 
         job_reqs_str = "\n".join(job_desc.requirements)
         return self.bullets_pipe.invoke({"job_reqs": job_reqs_str, "exp_text": exp.content})
 
     @profile
     def gen_summary(self, job_desc: ParsedJobDesc, exp: ExpDoc) -> Summary:
+        """ Generates summary for a specific experience """
 
         job_reqs_str = "\n".join(job_desc.requirements)
         return self.summary_pipe.invoke({"job_reqs": job_reqs_str, "exp_text": exp.content})
 
     @profile
     def gen_cover_letter(self, job_desc: ParsedJobDesc, exps: list[ExpDoc]) -> CoverLetter:
+        """ Generates cover letter for a specific experience """
 
         job_reqs_str = "\n".join(job_desc.requirements)
         exps_str = "\n".join([f"{exp.metadata.model_dump()}: {exp.content}" for exp in exps])

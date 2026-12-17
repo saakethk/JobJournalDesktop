@@ -5,7 +5,7 @@ import torch
 
 from ...memory import ExpDoc
 from ...utils import Prompt, profile
-from ..desc_parser import ParsedJobDesc
+from ..ingest import ParsedJobDesc
 from ..writer import Bullet
 from .models import RankedExp, RankedBullet, RankedSkill
 
@@ -18,17 +18,17 @@ class Ranker:
 
     @staticmethod
     def __format_query(desc: ParsedJobDesc) -> str:
-        """ Transform parsed job description into query text for the reranker """
+        # Transform parsed job description into query text for the reranker
         return "Job Requirements:" + "\n".join(desc.requirements)
 
     @staticmethod
     def __format_exp(exp: ExpDoc) -> str:
-        """ Transform experience document into text for the reranker """
+        # Transform experience document into text for the reranker
         return exp.content
 
     @staticmethod
     def __format_bullet(bullet: Bullet) -> str:
-        """ Transform experience document into text for the reranker """
+        # Transform experience document into text for the reranker
         return bullet.bullet
 
     @profile

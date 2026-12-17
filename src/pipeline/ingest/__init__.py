@@ -1,9 +1,9 @@
 """ Submodule to parse job description and formalize its requirements for later evaluation """
 
 from .models import ParsedJobDesc
-from .parser import JobDescParser
+from .ingest import Ingest
 
 __ALL__ = [
     "ParsedJobDesc",
-    "JobDescParser"
+    "Ingest"
 ]

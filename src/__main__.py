@@ -1,5 +1,6 @@
 """ For testing full pipeline """
 
+from langchain_core.rate_limiters import InMemoryRateLimiter
 from langchain_openai import ChatOpenAI
 from sentence_transformers import CrossEncoder
 from pprint import pprint
@@ -20,11 +21,19 @@ if __name__ == "__main__":
     #     extra_body={"chat_template_kwargs": {"enable_thinking": False}}
     # )
 
+    rate_limiter = InMemoryRateLimiter(
+        requests_per_second=0.22,
+        check_every_n_seconds=0.5,
+        max_bucket_size=1,
+    )
+
     llm = ChatOpenAI(
         model="gemini-2.5-flash",  # or another Gemini model available on the free tier
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         api_key=os.environ["GEMINI_API_KEY"],
         temperature=0,
+        rate_limiter=rate_limiter,
+        max_retries=6,
     )
 
     cross_encoder = CrossEncoder("Qwen/Qwen3-Reranker-0.6B")
@@ -35,4 +44,6 @@ if __name__ == "__main__":
         job_desc = f.read()
 
     pipe = Pipeline(llm, cross_encoder)
-    pipe.gen_resume(job_desc)
+    resume, cover_letter = pipe.gen_all(job_desc)
+    pprint(resume)
+    pprint(cover_letter)

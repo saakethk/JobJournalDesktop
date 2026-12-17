@@ -3,13 +3,13 @@
 from typing import Any, Optional
 
 from ...memory import Memory, ExpDoc
-from ..writer import Writer
+from ..writer import Writer, Bullet
 from ..ranker import Ranker
-from ..desc_parser import ParsedJobDesc
+from ..ingest import ParsedJobDesc
 from .models import (
     Header, Section,
     SkillItem, EducationItem,
-    ExpItem, Bullet, ProjectItem
+    ExpItem, ProjectItem
 )
 
 def process_list(given: list[Any], key: str, max_size: int) -> list[str]:
@@ -20,11 +20,8 @@ def create_header(mem: Memory) -> Header:
     # creates header for resume
 
     profile = mem.get_reserved("profile")
-    links = mem.get_reserved("links")
-    del links["type"]
-
     return Header(name=f"{profile['first_name']} {profile['last_name']}",
-                  links=links)
+                  links={key: val for key, val in mem.get_reserved("links").items() if key != "type"})
 
 def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, ranker: Ranker, writer: Writer, **kwargs) -> Optional[Section]:
     # creates general section for resume

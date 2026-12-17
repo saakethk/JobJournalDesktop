@@ -4,8 +4,8 @@ from ...utils import profile
 from ...memory import Memory, ExpDoc
 from ..writer import Writer
 from ..ranker import Ranker
-from ..desc_parser import JobDescParser, ParsedJobDesc
-from .models import Resume, CoverLetter
+from ..ingest import Ingest, ParsedJobDesc
+from .models import Resume, CoverLetter, SkillItem
 from .resume import create_header, create_section
 
 # TODO: Work on cover letter
@@ -14,23 +14,25 @@ class Pipeline:
     """ Runs entire pipeline to generate various deliverables (resume, cover letter, ect.) """
 
     def __init__(self, llm, cross_encoder, mem_dir: str = "experiences"):
-        self.desc = JobDescParser(llm)
+        self.ingest = Ingest(llm)
         self.mem = Memory(mem_dir)
         self.writer = Writer(llm)
         self.ranker = Ranker(cross_encoder)
 
+
+    def process_job_desc(self, desc: str) -> ParsedJobDesc:
+        return self.ingest.parse(desc)
+
     @profile
     def gen_resume(self, desc: ParsedJobDesc) -> Resume:
         """ Generates resume from job description """
-
-        parsed_desc: ParsedJobDesc = self.desc.parse(desc)
 
         header = create_header(self.mem)
 
         edu = create_section(
             name="Education", 
             category="education", 
-            desc=parsed_desc,
+            desc=desc,
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
@@ -39,7 +41,7 @@ class Pipeline:
         skills = create_section(
             name="Skills", 
             category="skills",
-            desc=parsed_desc,
+            desc=desc,
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
@@ -48,7 +50,7 @@ class Pipeline:
         work = create_section(
             name="Experience", 
             category="work",
-            desc=parsed_desc,
+            desc=desc,
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
@@ -57,7 +59,7 @@ class Pipeline:
         projs = create_section(
             name="Projects", 
             category="project",
-            desc=parsed_desc,
+            desc=desc,
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
@@ -66,7 +68,7 @@ class Pipeline:
         ecs = create_section(
             name="Extracurriculars", 
             category="extracurricular",
-            desc=parsed_desc,
+            desc=desc,
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
@@ -88,15 +90,14 @@ class Pipeline:
 
         all_exps = set(exp_ids)
         for exp_id in exp_ids:
-            for item in self.mem.get_children(exp_ids):
+            for item in self.mem.get_children(exp_id):
                 all_exps.add(item.id)
 
         return [self.mem.get_exp(id) for id in all_exps]
 
     @profile
     def gen_cover_letter(self, desc: ParsedJobDesc, exp_ids: list[str]) -> CoverLetter:
-
-        parsed_desc: ParsedJobDesc = self.desc.parse(desc)
+        """ Generates cover letter from job description """
         
         header = create_header(self.mem)
 
@@ -106,17 +107,20 @@ class Pipeline:
         )
 
     @profile
-    def gen_all(self, desc: ParsedJobDesc) -> tuple[Resume, CoverLetter]:
+    def gen_all(self, desc: str) -> tuple[Resume, CoverLetter]:
+        """ Generates cover letter and resume from job description """
 
-        resume: Resume = self.gen_resume()
+        parsed_desc: ParsedJobDesc = self.process_job_desc(desc)
+        resume: Resume = self.gen_resume(parsed_desc)
 
         # gets relevant experiences from resume
         relevant_exp_ids: list[str] = []
         for sect in resume.sections:
             for sect_item in sect.items:
-                relevant_exp_ids.append(sect_item.id)
+                if not isinstance(sect_item, SkillItem):
+                    relevant_exp_ids.append(sect_item.id)
 
-        cover_letter: CoverLetter = self.gen_cover_letter(desc, relevant_exp_ids)
+        cover_letter: CoverLetter = self.gen_cover_letter(parsed_desc, relevant_exp_ids)
 
         return resume, cover_letter
 

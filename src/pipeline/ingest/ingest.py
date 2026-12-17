@@ -1,4 +1,3 @@
-""" Take job description and parse relevant attributes from it """
 
 from pydantic import BaseModel
 from langchain_core.prompts import ChatPromptTemplate
@@ -6,7 +5,7 @@ from langchain_core.prompts import ChatPromptTemplate
 from ...utils import Prompt, profile
 from .models import ParsedJobDesc
 
-class JobDescParser:
+class Ingest:
     """ Parses relevant attributes from the job description """
 
     def __init__(self, llm):
@@ -23,5 +22,4 @@ class JobDescParser:
 
     @profile
     def parse(self, desc: str) -> ParsedJobDesc:
-
         return self.pipe.invoke(desc)

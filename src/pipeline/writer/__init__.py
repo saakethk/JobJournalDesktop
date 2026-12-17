@@ -1,7 +1,7 @@
-""" Submodule to generate bullet points from job descriptions and experiences"""
+""" Submodule to generate bullet points, summaries, ect. from job descriptions and experiences"""
 
 from .models import Bullet, Bullets
-from .generator import Writer
+from .writer import Writer
 
 __ALL__ = [
     "Bullet",
