@@ -32,6 +32,7 @@ class SkillItem:
 @dataclass
 class ExpItem:
     # same for work and extracurricular
+    id: str
     title: str
     company: str
     location: str
@@ -41,6 +42,7 @@ class ExpItem:
 
 @dataclass
 class EducationItem:
+    id: str
     title: str
     degree: str
     start_date: datetime
@@ -49,6 +51,7 @@ class EducationItem:
 
 @dataclass
 class ProjectItem:
+    id: str
     title: str
     start_date: datetime
     end_date: datetime

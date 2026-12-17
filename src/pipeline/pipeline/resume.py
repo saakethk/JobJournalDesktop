@@ -43,6 +43,7 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
     def _create_education(max_courses: int) -> list[EducationItem]:
         return [
             EducationItem(
+                id=item.exp.id,
                 title=item.exp.metadata.title,
                 degree_type=item.exp.metadata.degree,
                 start_date=item.exp.metadata.start_date,
@@ -70,6 +71,7 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
 
         return [
             ExpItem(
+                id=item.exp.id,
                 title=item.exp.metadata.title,
                 company=item.exp.metadata.company,
                 location=item.exp.metadata.location,
@@ -85,12 +87,13 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
     def _create_project(excluded_ids: set) -> list[ProjectItem]:
         return [
             ProjectItem(
+                id=item.exp.id,
                 title=item.exp.metadata.title,
                 start_date=item.exp.metadata.start_date,
                 end_date=item.exp.metadata.end_date,
                 link=item.exp.metadata.link,
                 summary=writer.gen_summary(desc, item).summary
-            ) for item in ranker.rank_exps(desc, mem.get_category("project")) if item.exp.id not in excluded_ids
+            ) for item in ranker.rank_exps(desc, mem.get_category("project")) if (item.exp.id not in excluded_ids) and (mem.get_parent(item.exp.id) not in excluded_ids)
         ]
 
     match category:
@@ -106,25 +109,3 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
             return Section("Project", _create_project(**kwargs))
 
     return None
-
-
-def gen_resume(self, job_desc: str) -> Resume:
-    # generates resume from raw job description
-
-    parsed_job_desc: ParsedJobDesc = self.desc.parse(job_desc)
-    print(parsed_job_desc)
-
-    header = self.__create_header()
-    print(header)
-
-    edu = self.__create_education(parsed_job_desc, 2)
-    print(edu)
-
-    skills = self.__create_skills(parsed_job_desc, 7)
-    print(skills)
-
-    work = self.__create_work(parsed_job_desc, 3, 3)
-    print(work)
-
-    projs = self.__create_projects(parsed_job_desc, 3)
-    print(projs)
