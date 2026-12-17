@@ -1,7 +1,8 @@
 ---
 type: extracurricular
-role: Technical Vice President
-title: Gator LLM
+title: Technical Vice President
+company: Gator LLM
+location: Gainesville, FL
 start_date: 2026-10-01
 end_date: Present
 ---

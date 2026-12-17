@@ -73,7 +73,8 @@ class ExtracurricularMeta(Meta):
     """ Metadata for project experiences """
 
     type: str = "extracurricular"
-    role: str
+    company: str
+    location: str
 
 
 class ExpDoc(BaseModel):

@@ -37,7 +37,7 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
                     given=ranker.rank_skills(desc, skill_list_items), 
                     key="skill", 
                     max_size=max_skills)
-            ) for skill_list_name, skill_list_items in mem.get_reserved("skills") if skill_list_name != "type"
+            ) for skill_list_name, skill_list_items in mem.get_reserved("skills").items() if skill_list_name != "type"
         ]
 
     def _create_education(max_courses: int) -> list[EducationItem]:
@@ -45,12 +45,12 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
             EducationItem(
                 id=item.exp.id,
                 title=item.exp.metadata.title,
-                degree_type=item.exp.metadata.degree,
+                degree=item.exp.metadata.degree,
                 start_date=item.exp.metadata.start_date,
                 end_date=item.exp.metadata.end_date,
                 relevant_courses=[
                     # ranks the courses by relevance to job description
-                    course.exp.metadata.title for course in ranker.rank_exps(desc, mem.get_children(item.id))
+                    course.exp.metadata.title for course in ranker.rank_exps(desc, mem.get_children(item.exp.id))
                 ]
             ) for item in ranker.rank_exps(desc, mem.get_category("education"))
         ]
@@ -78,7 +78,7 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
                 start_date=item.exp.metadata.start_date,
                 end_date=item.exp.metadata.end_date,
                 bullets=process_list(
-                    given=[bullet_item.bullet for bullet_item in ranker.rank_bullets(desc, __get_bullets(item))],
+                    given=[bullet_item.bullet for bullet_item in ranker.rank_bullets(desc, __get_bullets(item.exp))],
                     key="bullet",
                     max_size=max_bullets)
             ) for item in ranker.rank_exps(desc, mem.get_category(category))
@@ -92,7 +92,7 @@ def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, r
                 start_date=item.exp.metadata.start_date,
                 end_date=item.exp.metadata.end_date,
                 link=item.exp.metadata.link,
-                summary=writer.gen_summary(desc, item).summary
+                summary=writer.gen_summary(desc, item.exp).summary
             ) for item in ranker.rank_exps(desc, mem.get_category("project")) if (item.exp.id not in excluded_ids) and (mem.get_parent(item.exp.id) not in excluded_ids)
         ]
 

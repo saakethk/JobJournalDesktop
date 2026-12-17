@@ -1,7 +1,8 @@
 ---
 type: extracurricular
-role: Beginner Team Lead
-title: SASE
+title: Beginner Team Lead
+company: Society of Asian Scientists & Engineers
+location: Gainesville, FL
 start_date: 2025-08-01
 end_date: Present
 ---

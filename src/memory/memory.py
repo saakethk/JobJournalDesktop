@@ -129,5 +129,8 @@ class Memory:
     def get_children(self, parent_id: str) -> list[ExpDoc]:
         """ Gets the children of the experience """
 
-        return [self.docs[doc_id] for doc_id in self.parent_graph[parent_id] if doc_id in self.docs]
+        if parent_id in self.parent_graph:
+            return [self.docs[doc_id] for doc_id in self.parent_graph[parent_id] if doc_id in self.docs]
+
+        return []
     
