@@ -1,4 +1,4 @@
-""" Schemas for description parsers """
+""" Schemas for ingest """
 
 from pydantic import BaseModel
 

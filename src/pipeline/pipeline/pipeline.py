@@ -1,4 +1,3 @@
-""" Combines the full pipeline into easy-to-call function """
 
 from ...utils import profile
 from ...memory import Memory, ExpDoc
@@ -8,8 +7,6 @@ from ..ingest import Ingest, ParsedJobDesc
 from ..render import Renderer
 from .models import Resume, CoverLetter, SkillItem
 from .resume import create_header, create_section
-
-# TODO: Work on cover letter
 
 class Pipeline:
     """ Runs entire pipeline to generate various deliverables (resume, cover letter, ect.) """
