@@ -5,6 +5,7 @@ from ...memory import Memory, ExpDoc
 from ..writer import Writer
 from ..ranker import Ranker
 from ..ingest import Ingest, ParsedJobDesc
+from ..render import Renderer
 from .models import Resume, CoverLetter, SkillItem
 from .resume import create_header, create_section
 
@@ -18,7 +19,7 @@ class Pipeline:
         self.mem = Memory(mem_dir)
         self.writer = Writer(llm)
         self.ranker = Ranker(cross_encoder)
-
+        self.render = Renderer()
 
     def process_job_desc(self, desc: str) -> ParsedJobDesc:
         return self.ingest.parse(desc)
@@ -122,5 +123,7 @@ class Pipeline:
 
         cover_letter: CoverLetter = self.gen_cover_letter(parsed_desc, relevant_exp_ids)
 
+        self.render.render(resume, "output/resume.docx")
+        self.render.render(cover_letter, "output/cover_letter.docx")
         return resume, cover_letter
 
