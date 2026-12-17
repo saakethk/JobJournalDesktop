@@ -57,3 +57,10 @@ class ProjectItem:
     end_date: datetime
     summary: str
     link: str
+
+# COVER LETTER TYPES
+
+@dataclass
+class CoverLetter:
+    header: Header
+    paras: list[str]

@@ -28,3 +28,6 @@ class Bullets(BaseModel):
 
 class Summary(BaseModel):
     summary: str = Field(description="A summary of a experience")
+
+class CoverLetter(BaseModel):
+    paras: list[str] = Field(description="A list of paragraphs for cover letter")

@@ -113,6 +113,13 @@ class Memory:
 
         raise Exception(f"Special file '{alias}' not found in root of experiences directory")
 
+    def get_exp(self, id: str) -> ExpDoc:
+
+        if id in self.docs:
+            return self.docs[id]
+        
+        raise Exception(f"Experience (id: {id}) not found")
+
     def get_category(self, category: ExpTypes) -> list[ExpDoc]:
         """ Gets the experiences associated with a specific category """
 
