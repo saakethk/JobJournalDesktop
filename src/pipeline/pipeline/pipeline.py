@@ -65,7 +65,7 @@ class Pipeline:
             excluded_ids=[item.id for item in work.items])
         print(projs)
 
-        projs = create_section(
+        ecs = create_section(
             name="Extracurriculars", 
             category="extracurricular",
             desc=parsed_desc,
@@ -74,5 +74,16 @@ class Pipeline:
             writer=self.writer,
             max_bullets=3)
         print(projs)
+
+        return Resume(
+            header=header,
+            sections=[
+                edu,
+                skills,
+                work,
+                projs,
+                ecs
+            ]
+        )
 
 
