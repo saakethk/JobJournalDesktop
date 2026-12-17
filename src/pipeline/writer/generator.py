@@ -9,7 +9,7 @@ from .models import Bullets, Summary
 
 # TODO: combine desc parser into this as well
 
-class BulletsGenerator:
+class Writer:
     """ Parses relevant attributes from the job description """
 
     def __init__(self, llm):

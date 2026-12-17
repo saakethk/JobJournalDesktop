@@ -6,7 +6,7 @@ import torch
 from ...memory import ExpDoc
 from ...utils import Prompt, profile
 from ..desc_parser import ParsedJobDesc
-from ..bullets_gen import Bullet
+from ..writer import Bullet
 from .models import RankedExp, RankedBullet, RankedSkill
 
 

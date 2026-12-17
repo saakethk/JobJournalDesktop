@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ...memory import get_exp_types, ExpTypes
-from ..bullets_gen import Bullet
+from ..writer import Bullet
 
 # RESUME TYPES
 

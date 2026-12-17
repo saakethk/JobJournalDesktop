@@ -3,11 +3,13 @@
 from typing import Any, Optional
 
 from ...memory import Memory, ExpDoc
+from ..writer import Writer
 from ..ranker import Ranker
 from ..desc_parser import ParsedJobDesc
 from .models import (
     Header, Section,
-    SkillItem, EducationItem
+    SkillItem, EducationItem,
+    ExpItem, Bullet, ProjectItem
 )
 
 def process_list(given: list[Any], key: str, max_size: int) -> list[str]:
@@ -24,148 +26,87 @@ def create_header(mem: Memory) -> Header:
     return Header(name=f"{profile['first_name']} {profile['last_name']}",
                   links=links)
 
-def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, ranker: Ranker, **kwargs) -> Optional[Section]:
+def create_section(name: str, category: str, desc: ParsedJobDesc, mem: Memory, ranker: Ranker, writer: Writer, **kwargs) -> Optional[Section]:
     # creates general section for resume
 
     def _create_skills(max_skills: int) -> list[SkillItem]:
         return [
             SkillItem(
                 title=skill_list_name, 
-                items=process_list(ranker.rank_skills(desc, skill_list_items), max_skills)
+                items=process_list(
+                    given=ranker.rank_skills(desc, skill_list_items), 
+                    key="skill", 
+                    max_size=max_skills)
             ) for skill_list_name, skill_list_items in mem.get_reserved("skills") if skill_list_name != "type"
         ]
 
     def _create_education(max_courses: int) -> list[EducationItem]:
         return [
             EducationItem(
-                title=item.metadata.title,
-                degree_type=item.metadata.degree,
-                start_date=item.metadata.start_date,
-                end_date=item.metadata.end_date,
-                relevant_courses=[course.metadata.title for course in courses]
+                title=item.exp.metadata.title,
+                degree_type=item.exp.metadata.degree,
+                start_date=item.exp.metadata.start_date,
+                end_date=item.exp.metadata.end_date,
+                relevant_courses=[
+                    # ranks the courses by relevance to job description
+                    course.exp.metadata.title for course in ranker.rank_exps(desc, mem.get_children(item.id))
+                ]
             ) for item in ranker.rank_exps(desc, mem.get_category("education"))
+        ]
+
+    def _create_work(max_bullets: int) -> list[ExpItem]:
+
+        def __get_bullets(item: ExpDoc) -> list[Bullet]:
+            # gets all the bullets for this experience and its nested ones
+
+            bullets: list[Bullet] = []
+            stack: list[ExpDoc] = [item]
+
+            while len(stack) > 0:
+                bullets.extend(writer.gen_bullets(desc, (l := stack.pop())).bullets)
+                stack.extend(mem.get_children(l.id))
+
+            return bullets
+
+        return [
+            ExpItem(
+                title=item.exp.metadata.title,
+                company=item.exp.metadata.company,
+                location=item.exp.metadata.location,
+                start_date=item.exp.metadata.start_date,
+                end_date=item.exp.metadata.end_date,
+                bullets=process_list(
+                    given=[bullet_item.bullet for bullet_item in ranker.rank_bullets(desc, __get_bullets(item))],
+                    key="bullet",
+                    max_size=max_bullets)
+            ) for item in ranker.rank_exps(desc, mem.get_category(category))
+        ]
+
+    def _create_project(excluded_ids: set) -> list[ProjectItem]:
+        return [
+            ProjectItem(
+                title=item.exp.metadata.title,
+                start_date=item.exp.metadata.start_date,
+                end_date=item.exp.metadata.end_date,
+                link=item.exp.metadata.link,
+                summary=writer.gen_summary(desc, item).summary
+            ) for item in ranker.rank_exps(desc, mem.get_category("project")) if item.exp.id not in excluded_ids
         ]
 
     match category:
         case "skills":
-            return _create_skills(**kwargs)
+            return Section("Skills", _create_skills(**kwargs))
         case "education":
+            return Section("Education", _create_education(**kwargs))
+        case "work":
+            return Section("Experience", _create_work(**kwargs))
+        case "extracurricular":
+            return Section("Extracurriculars", _create_work(**kwargs))
+        case "project":
+            return Section("Project", _create_project(**kwargs))
 
+    return None
 
-
-    return Section(title=name, items=[])
-
-
-def __create_education(self, mem: Memory, ranker: Ranker, job_desc: ParsedJobDesc, max_items: int) -> Section:
-    # creates education section for resume
-
-    def create_education_item(item: ExpDoc) -> EducationItem:
-
-        courses = mem.get_children(item.id)
-
-        if len(courses) > 1:
-            ranked_courses = ranker.rank_exps(job_desc, courses)
-            courses = [item.exp for item in ranked_courses]
-
-        return EducationItem(
-            title=item.metadata.title,
-            degree_type=item.metadata.degree,
-            start_date=item.metadata.start_date,
-            end_date=item.metadata.end_date,
-            relevant_courses=[course.metadata.title for course in courses]
-        )
-
-    exps = self.mem.get_category("education")
-
-    if len(exps) > max_items:
-        # ranks education exps
-        ranked_exps = self.ranker.rank_exps(job_desc, exps)
-        exps = [item.exp for item in ranked_exps]
-
-    return Section(title="Education", items=[create_education_item(exp) for exp in exps])
-
-def __create_work(self, job_desc: ParsedJobDesc, max_bullets: int, max_items: int) -> Section:
-    # create work section for resume
-
-    def create_work_item(item: ExpDoc) -> EducationItem:
-
-        child_exps = self.mem.get_children(item.id)
-
-        bullets: list[Bullet] = []
-        for child_exp in child_exps:
-            bullets.extend(self.bullets.gen_bullets(job_desc, child_exp).bullets)
-
-        if len(bullets) > 1:
-            # ranks bullets associated with experience
-            ranked_bullets = self.ranker.rank_bullets(job_desc, bullets)
-            bullets = [item.bullet for item in ranked_bullets]
-
-        if len(bullets) > max_bullets:
-            # limit bullet points
-            bullets = bullets[:max_bullets]
-
-        return WorkItem(
-            title=item.metadata.title,
-            company=item.metadata.company,
-            location=item.metadata.location,
-            start_date=item.metadata.start_date,
-            end_date=item.metadata.end_date,
-            bullets=bullets
-        )
-
-    exps = self.mem.get_category("work")
-
-    if len(exps) > max_items:
-        # ranks work exps
-        ranked_exps = self.ranker.rank_exps(job_desc, exps)
-        exps = [item.exp for item in ranked_exps[:max_items]]
-
-    return Section(title="Experience", items=[create_work_item(exp) for exp in exps])
-
-def __create_projects(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
-    # create projects section for resume
-
-    def create_project_item(item: ExpDoc) -> ProjectItem:
-        return ProjectItem(
-            title=item.metadata.title,
-            start_date=item.metadata.start_date,
-            end_date=item.metadata.end_date,
-            link=item.metadata.link,
-            summary=self.bullets.gen_summary(job_desc, item).summary
-        )
-
-    projs = self.mem.get_category("project")
-    projs = [proj for proj in projs if self.mem.get_parent(proj.id) is None] # removes projects part of other experiences
-
-    if len(projs) > max_items:
-        # ranks proj exps
-        ranked_projs = self.ranker.rank_exps(job_desc, projs)
-        projs = [item.exp for item in ranked_projs[:max_items]]
-
-    return Section(title="Projects", items=[create_project_item(exp) for exp in projs])
-
-def __create_extracurricular(self, job_desc: ParsedJobDesc, max_items: int) -> Section:
-    # create projects section for resume
-
-    def create_extracurricular_item(item: ExpDoc) -> ExtracurricularItem:
-        return ExtracurricularItem(
-            title=item.metadata.title,
-            role=item.metadata.role,
-            location=item.metadata.location,
-            start_date=item.metadata.start_date,
-            end_date=item.metadata.end_date,
-            bullets=self.bullets.gen_bullets(job_desc, item)
-        )
-
-    ecs = self.mem.get_category("extracurriculars")
-    projs = [proj for proj in ecs if self.mem.get_parent(proj.id) is None] # removes projects part of other experiences
-
-    if len(projs) > max_items:
-        # ranks proj exps
-        ranked_projs = self.ranker.rank_exps(job_desc, projs)
-        projs = [item.exp for item in ranked_projs[:max_items]]
-
-    return Section(title="Extracurriculars", items=[create_extracurricular_item(exp) for exp in ecs])
 
 def gen_resume(self, job_desc: str) -> Resume:
     # generates resume from raw job description

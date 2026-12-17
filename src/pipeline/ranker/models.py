@@ -3,7 +3,7 @@
 from pydantic import BaseModel
 
 from ...memory.models import ExpDoc
-from ..bullets_gen import Bullet
+from ..writer import Bullet
 
 
 class RankedExp(BaseModel):
