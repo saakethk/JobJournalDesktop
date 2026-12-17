@@ -6,6 +6,7 @@ from typing import Optional
 from docx import Document
 from docx.document import Document as DocxDocument
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
@@ -138,13 +139,62 @@ class Renderer:
             links_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
             links_p.paragraph_format.space_before = Pt(0)
             links_p.paragraph_format.space_after = Pt(8)
-            link_parts = [f"{label}: {url}" for label, url in header.links.items() if url]
-            self._add_run(
-                links_p,
-                " | ".join(link_parts),
-                size_pt=self.font_size_pt - 1,
-                color=RGBColor(0x44, 0x44, 0x44),
-            )
+            valid_links = [(label, url) for label, url in header.links.items() if url]
+            for idx, (label, url) in enumerate(valid_links):
+                if idx > 0:
+                    self._add_run(
+                        links_p,
+                        " | ",
+                        size_pt=self.font_size_pt - 1,
+                        color=RGBColor(0x44, 0x44, 0x44),
+                    )
+                self._add_hyperlink(
+                    links_p,
+                    text=label,
+                    url=url,
+                    size_pt=self.font_size_pt - 1,
+                )
+
+    def _add_hyperlink(
+        self,
+        paragraph,
+        text: str,
+        url: str,
+        size_pt: Optional[float] = None,
+        color: str = "0563C1",
+    ) -> None:
+        r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
+
+        hyperlink = OxmlElement("w:hyperlink")
+        hyperlink.set(qn("r:id"), r_id)
+
+        new_run = OxmlElement("w:r")
+        r_pr = OxmlElement("w:rPr")
+
+        r_fonts = OxmlElement("w:rFonts")
+        r_fonts.set(qn("w:ascii"), self.font_name)
+        r_fonts.set(qn("w:hAnsi"), self.font_name)
+        r_pr.append(r_fonts)
+
+        sz = OxmlElement("w:sz")
+        pt_val = str(int((size_pt if size_pt is not None else self.font_size_pt) * 2))
+        sz.set(qn("w:val"), pt_val)
+        r_pr.append(sz)
+
+        c = OxmlElement("w:color")
+        c.set(qn("w:val"), color)
+        r_pr.append(c)
+
+        u = OxmlElement("w:u")
+        u.set(qn("w:val"), "single")
+        r_pr.append(u)
+
+        new_run.append(r_pr)
+        t = OxmlElement("w:t")
+        t.text = text
+        new_run.append(t)
+        hyperlink.append(new_run)
+        paragraph._p.append(hyperlink)
 
     def _add_section_heading(self, doc: DocxDocument, title: str) -> None:
         p = doc.add_paragraph()
@@ -250,7 +300,14 @@ class Renderer:
         if isinstance(value, (datetime, date)):
             return value.strftime("%b %Y")
         text = str(value).strip()
-        return text if text else "Present"
+        if not text:
+            return "Present"
+        for fmt in ("%Y-%m-%d", "%Y-%m", "%Y/%m/%d", "%Y/%m"):
+            try:
+                return datetime.strptime(text, fmt).strftime("%b %Y")
+            except ValueError:
+                continue
+        return text
 
     @classmethod
     def _format_date_range(
