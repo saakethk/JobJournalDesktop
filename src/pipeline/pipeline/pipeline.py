@@ -34,7 +34,7 @@ class Pipeline:
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
-            max_courses=5)
+            max_courses=10)
 
         skills = create_section(
             name="Skills", 
@@ -43,7 +43,7 @@ class Pipeline:
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
-            max_skills=5)
+            max_skills=10)
 
         work = create_section(
             name="Experience", 
@@ -52,7 +52,8 @@ class Pipeline:
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
-            max_bullets=3)
+            max_bullets=5,
+            max_items=10)
 
         projs = create_section(
             name="Projects", 
@@ -61,7 +62,8 @@ class Pipeline:
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
-            excluded_ids=[item.id for item in work.items])
+            excluded_ids=[item.id for item in work.items],
+            max_items=10)
 
         ecs = create_section(
             name="Extracurriculars", 
@@ -70,7 +72,8 @@ class Pipeline:
             mem=self.mem,
             ranker=self.ranker,
             writer=self.writer,
-            max_bullets=3)
+            max_bullets=5,
+            max_items=10)
 
         return Resume(
             header=header,
