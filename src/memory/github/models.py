@@ -46,12 +46,6 @@ class SuccessAuthStatus(BaseModel):
     refresh_token_expires_in: int = Field(gt=0)
     expires_in: int = Field(gt=0)
 
-class NewRepoInit(BaseModel):
-    name: str
-    description: str
-    private: bool
-    auto_init: bool # initializes repository with README
-
 class NewRepoResult(BaseModel):
     id: int
     node_id: str
@@ -69,14 +63,6 @@ class NewRepoResult(BaseModel):
     teams_url: str
     hooks_url: str
 
-class ReadRepoInit(BaseModel):
-    repo: str
-    owner: Optional[str] = None
-    path: str = ""
-    ref: Optional[str] = None
-    recursive: bool = False
-    include_content: bool = True
-
 class RepoContentItem(BaseModel):
     name: str
     path: str
@@ -93,16 +79,6 @@ class ReadRepoResult(BaseModel):
     path: str
     ref: Optional[str] = None
     items: list[RepoContentItem]
-
-class UpdateRepoInit(BaseModel):
-    repo: str
-    folder_path: str | Path
-    owner: Optional[str] = None
-    branch: Optional[str] = None
-    target_path: str = ""
-    commit_message: Optional[str] = None
-    delete_missing: bool = False
-    ignore_hidden: bool = True
 
 class UpdateRepoResult(BaseModel):
     owner: str

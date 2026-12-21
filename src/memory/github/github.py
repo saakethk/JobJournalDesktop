@@ -13,11 +13,9 @@ import hashlib
 from .models import (
     AuthStatus, AuthFile, DeviceCodeRes,
     SuccessAuthStatus, RetryGithubError,
-    NewRepoInit, NewRepoResult, ReadRepoInit,
-    ReadRepoResult, UpdateRepoResult,
-    UpdateRepoInit, InternalGithubError,
-    RepoContentItem, 
-
+    NewRepoResult, ReadRepoResult,
+    UpdateRepoResult, InternalGithubError,
+    RepoContentItem,
 )
 
 class Github:
@@ -68,7 +66,13 @@ class Github:
         except requests.RequestException as exc:
             raise RetryGithubError("Failed to complete request. Check your internet connection.") from exc
 
-    def create_github_repo(self, repo: NewRepoInit) -> NewRepoResult:
+    def create_github_repo(
+        self,
+        name: str,
+        description: str = "",
+        private: bool = True,
+        auto_init: bool = False,
+    ) -> NewRepoResult:
         """Create a new repository under the authenticated user's account."""
         with self._api_session() as session:
             parsed = self._request_json(
@@ -76,44 +80,62 @@ class Github:
                 "POST",
                 f"{self._API_BASE}/user/repos",
                 "Error encountered with creating Github repository",
-                json=repo.model_dump(),
+                json={"name": name, "description": description, "private": private, "auto_init": auto_init},
             )
             return NewRepoResult.model_validate(parsed)
 
-    def read_github_repo(self, repo: ReadRepoInit) -> ReadRepoResult:
+    def read_github_repo(
+        self,
+        repo: str,
+        owner: Optional[str] = None,
+        path: str = "",
+        ref: Optional[str] = None,
+        recursive: bool = False,
+        include_content: bool = True,
+    ) -> ReadRepoResult:
         """Read file(s) or directory contents from a Github repository."""
         with self._api_session() as session:
-            owner = repo.owner or self._get_authenticated_owner(session)
-            items = self._fetch_repo_path(session, owner, repo, repo.path)
-            return ReadRepoResult(owner=owner, repo=repo.repo, path=repo.path, ref=repo.ref, items=items)
+            resolved_owner = owner or self._get_authenticated_owner(session)
+            items = self._fetch_repo_path(session, resolved_owner, repo, path, ref, recursive, include_content)
+            return ReadRepoResult(owner=resolved_owner, repo=repo, path=path, ref=ref, items=items)
 
-    def update_github_repo(self, repo: UpdateRepoInit) -> UpdateRepoResult:
+    def update_github_repo(
+        self,
+        repo: str,
+        folder_path: str | Path,
+        owner: Optional[str] = None,
+        branch: Optional[str] = None,
+        target_path: str = "",
+        commit_message: Optional[str] = None,
+        delete_missing: bool = False,
+        ignore_hidden: bool = True,
+    ) -> UpdateRepoResult:
         """Sync a local folder to a Github repository in a single atomic commit."""
-        local_files = self._collect_local_files(repo.folder_path, repo.target_path, repo.ignore_hidden)
-        if not local_files and not repo.delete_missing:
-            raise InternalGithubError(f"No files found to upload in: {repo.folder_path}")
+        local_files = self._collect_local_files(folder_path, target_path, ignore_hidden)
+        if not local_files and not delete_missing:
+            raise InternalGithubError(f"No files found to upload in: {folder_path}")
 
-        folder_name = Path(repo.folder_path).name
-        prefix = repo.target_path.strip("/")
+        folder_name = Path(folder_path).name
+        prefix = target_path.strip("/")
 
         with self._api_session() as session:
-            owner = repo.owner or self._get_authenticated_owner(session)
-            base_url = f"{self._API_BASE}/repos/{owner}/{repo.repo}"
+            resolved_owner = owner or self._get_authenticated_owner(session)
+            base_url = f"{self._API_BASE}/repos/{resolved_owner}/{repo}"
             repo_meta = self._request_json(session, "GET", base_url, "Failed to fetch repository metadata")
-            branch = repo.branch or repo_meta["default_branch"]
+            resolved_branch = branch or repo_meta["default_branch"]
 
-            ref_res = session.get(f"{base_url}/git/ref/heads/{branch}", timeout=self._TIMEOUT)
+            ref_res = session.get(f"{base_url}/git/ref/heads/{resolved_branch}", timeout=self._TIMEOUT)
             if ref_res.status_code in (404, 409):
                 if not local_files:
-                    return UpdateRepoResult(owner=owner, repo=repo.repo, branch=branch, updated_files=[], deleted_files=[], up_to_date=True)
+                    return UpdateRepoResult(owner=resolved_owner, repo=repo, branch=resolved_branch, updated_files=[], deleted_files=[], up_to_date=True)
                 first_path, first_data = next(iter(local_files.items()))
                 init_sha = self._bootstrap_empty_repo(
-                    session, base_url, branch, first_path, first_data,
-                    repo.commit_message or f"Initialize repository from {folder_name}",
+                    session, base_url, resolved_branch, first_path, first_data,
+                    commit_message or f"Initialize repository from {folder_name}",
                 )
                 if len(local_files) == 1:
-                    return UpdateRepoResult(owner=owner, repo=repo.repo, branch=branch, commit_sha=init_sha, updated_files=[first_path], deleted_files=[], up_to_date=False)
-                ref_res = session.get(f"{base_url}/git/ref/heads/{branch}", timeout=self._TIMEOUT)
+                    return UpdateRepoResult(owner=resolved_owner, repo=repo, branch=resolved_branch, commit_sha=init_sha, updated_files=[first_path], deleted_files=[], up_to_date=False)
+                ref_res = session.get(f"{base_url}/git/ref/heads/{resolved_branch}", timeout=self._TIMEOUT)
 
             ref_res.raise_for_status()
             head_sha = ref_res.json()["object"]["sha"]
@@ -125,17 +147,17 @@ class Github:
             to_upsert = [(path, data) for path, data in local_files.items() if remote_blobs.get(path) != self._git_blob_sha(data)]
 
             scope_prefix = f"{prefix}/" if prefix else ""
-            to_delete = [path for path in remote_blobs if path.startswith(scope_prefix) and path not in local_files] if repo.delete_missing else []
+            to_delete = [path for path in remote_blobs if path.startswith(scope_prefix) and path not in local_files] if delete_missing else []
 
             if not to_upsert and not to_delete:
-                return UpdateRepoResult(owner=owner, repo=repo.repo, branch=branch, commit_sha=head_sha, updated_files=[], deleted_files=[], up_to_date=True)
+                return UpdateRepoResult(owner=resolved_owner, repo=repo, branch=resolved_branch, commit_sha=head_sha, updated_files=[], deleted_files=[], up_to_date=True)
 
-            msg = repo.commit_message or f"Update {folder_name} ({len(to_upsert)} updated, {len(to_delete)} deleted)"
-            new_commit_sha = self._commit_tree_changes(session, base_url, branch, head_sha, base_tree_sha, to_upsert, to_delete, msg)
+            msg = commit_message or f"Update {folder_name} ({len(to_upsert)} updated, {len(to_delete)} deleted)"
+            new_commit_sha = self._commit_tree_changes(session, base_url, resolved_branch, head_sha, base_tree_sha, to_upsert, to_delete, msg)
             return UpdateRepoResult(
-                owner=owner,
-                repo=repo.repo,
-                branch=branch,
+                owner=resolved_owner,
+                repo=repo,
+                branch=resolved_branch,
                 commit_sha=new_commit_sha,
                 updated_files=[path for path, _ in to_upsert],
                 deleted_files=to_delete,
@@ -289,25 +311,34 @@ class Github:
         except UnicodeDecodeError:
             return None
 
-    def _fetch_repo_path(self, session: requests.Session, owner: str, repo: ReadRepoInit, target_path: str) -> list[RepoContentItem]:
+    def _fetch_repo_path(
+        self,
+        session: requests.Session,
+        owner: str,
+        repo: str,
+        target_path: str,
+        ref: Optional[str],
+        recursive: bool,
+        include_content: bool,
+    ) -> list[RepoContentItem]:
         clean_path = target_path.strip("/")
-        url = f"{self._API_BASE}/repos/{owner}/{repo.repo}/contents"
+        url = f"{self._API_BASE}/repos/{owner}/{repo}/contents"
         if clean_path:
             url = f"{url}/{clean_path}"
 
-        params = {"ref": repo.ref} if repo.ref else None
+        params = {"ref": ref} if ref else None
         parsed = self._request_json(session, "GET", url, "Error encountered with reading Github repository", params=params)
 
         if isinstance(parsed, dict):
-            content = self._decode_content(parsed.get("content"), parsed.get("encoding")) if repo.include_content else None
+            content = self._decode_content(parsed.get("content"), parsed.get("encoding")) if include_content else None
             return [RepoContentItem.model_validate({**parsed, "content": content})]
 
         items: list[RepoContentItem] = []
         for entry in parsed:
             entry_type = entry.get("type")
-            should_recurse = (entry_type == "dir" and repo.recursive) or (entry_type == "file" and repo.include_content)
+            should_recurse = (entry_type == "dir" and recursive) or (entry_type == "file" and include_content)
             if should_recurse:
-                items.extend(self._fetch_repo_path(session, owner, repo, entry["path"]))
+                items.extend(self._fetch_repo_path(session, owner, repo, entry["path"], ref, recursive, include_content))
             else:
                 items.append(RepoContentItem.model_validate(entry))
         return items

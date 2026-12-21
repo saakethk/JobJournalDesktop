@@ -1,3 +1,7 @@
 """ Submodule that exposes endpoints necessary for interacting with Github """
 
-__ALL__ = []
+from .github import Github
+
+__ALL__ = [
+    "Github"
+]
