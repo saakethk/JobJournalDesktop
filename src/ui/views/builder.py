@@ -1,8 +1,9 @@
-"""Document Builder view (Page 2 of Refined UX): AI tailoring chat + live/editable paper preview."""
+"""Document Builder view (Page 2 of Refined UX): AI tailoring chat + directly editable paper."""
 
 from __future__ import annotations
 
 import copy
+from datetime import datetime
 import threading
 from typing import Any, Callable, Literal, Optional
 
@@ -11,11 +12,9 @@ import flet as ft
 from ..state import (
     ApplicationRecord,
     AppState,
-    cover_letter_from_dict,
-    cover_letter_to_dict,
     fmt_display_date,
-    resume_from_dict,
-    resume_to_dict,
+    format_display_link,
+    normalize_cover_letter_paras,
 )
 from ..theme import (
     ACCENT,
@@ -26,6 +25,7 @@ from ..theme import (
     BG_SUBTLE,
     BG_TINT,
     BORDER,
+    CARD_SHADOW,
     DANGER,
     PAPER_SHADOW,
     RADIUS_LG,
@@ -35,14 +35,14 @@ from ..theme import (
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
-    outline_button,
     primary_button,
-    soft_button,
 )
+
+FOCUS_TINT = "#FFF8EE"
 
 
 class DocumentBuilderView:
-    """Full-screen Document Builder with left tailoring chat and right Resume/Cover Letter preview."""
+    """Full-screen Document Builder with left tailoring chat and directly editable right paper."""
 
     def __init__(
         self,
@@ -62,11 +62,28 @@ class DocumentBuilderView:
         self.show_snack = show_snack
         self.safe_update = safe_update
 
-        self.edit_mode: bool = False
         self.undo_stack: list[tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]] = []
         self.redo_stack: list[tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]] = []
         self.chat_input_text: str = ""
         self.busy_message: Optional[str] = None
+        self._dirty_snapshot_taken: bool = False
+
+        # Normalize cover letter salutation & sign-off once on load if present
+        if self.app.cover_letter:
+            self._normalize_cl_in_place()
+
+        # Refresh any legacy greeting mentioning removed "toggle Edit" button
+        changed_hist = False
+        for msg in self.app.chat_history:
+            txt = msg.get("text", "")
+            if "toggle Edit" in txt:
+                msg["text"] = txt.replace(
+                    "You can also toggle Edit to tweak text directly.",
+                    "Click any line on the page to edit it directly.",
+                )
+                changed_hist = True
+        if changed_hist:
+            self.state.store.update(self.app)
 
         if not self.app.chat_history:
             doc_name = "resume" if initial_mode == "resume" else "cover letter"
@@ -75,8 +92,8 @@ class DocumentBuilderView:
                     "role": "assistant",
                     "text": (
                         f"Here is your {doc_name} for {self.app.company or 'this role'}. "
-                        "Ask me to reorder sections, lead with a specific experience, add or remove skills, "
-                        "or shorten it to one page. You can also toggle Edit to tweak text directly."
+                        "Click any text on the page to edit it directly, or ask me to reorder sections, "
+                        "lead with an experience, add/remove skills, or shorten it."
                     ),
                 }
             ]
@@ -89,12 +106,30 @@ class DocumentBuilderView:
         self.refresh()
         return self.root
 
+    def _normalize_cl_in_place(self) -> None:
+        if not self.app.cover_letter:
+            return
+        name = self.app.cover_letter.get("header", {}).get("name", "")
+        raw_paras = list(self.app.cover_letter.get("paras", []))
+        cleaned = normalize_cover_letter_paras(raw_paras, name)
+        if cleaned != raw_paras:
+            self.app.cover_letter["paras"] = cleaned
+            self.state.store.update(self.app)
+
     def _snapshot(self) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
         return copy.deepcopy(self.app.resume), copy.deepcopy(self.app.cover_letter)
 
     def _push_undo(self) -> None:
         self.undo_stack.append(self._snapshot())
         self.redo_stack.clear()
+
+    def _on_field_focus(self, _) -> None:
+        self._dirty_snapshot_taken = False
+
+    def _mark_edit_undo(self) -> None:
+        if not self._dirty_snapshot_taken:
+            self._push_undo()
+            self._dirty_snapshot_taken = True
 
     def _undo(self) -> None:
         if not self.undo_stack:
@@ -122,6 +157,61 @@ class DocumentBuilderView:
         self.busy_message = msg
         self.refresh()
         self.safe_update()
+
+    def _inline_field(
+        self,
+        value: str,
+        on_change: Callable[[str], None],
+        *,
+        size: float = 12.5,
+        weight: ft.FontWeight = ft.FontWeight.NORMAL,
+        color: str = TEXT_PRIMARY,
+        height: float = 1.42,
+        multiline: bool = True,
+        hint_text: str = "",
+        expand: bool = False,
+        bgcolor: Optional[str] = None,
+        pad_x: float = 4,
+        text_align: ft.TextAlign = ft.TextAlign.LEFT,
+    ) -> ft.TextField:
+        is_flush = pad_x == 0 and bgcolor is None
+        return ft.TextField(
+            value=value,
+            hint_text=hint_text,
+            multiline=multiline,
+            min_lines=1,
+            max_lines=20 if multiline else 1,
+            dense=True,
+            filled=False if is_flush else None,
+            border=ft.InputBorder.NONE,
+            bgcolor=None if is_flush else bgcolor,
+            focused_bgcolor=None if is_flush else FOCUS_TINT,
+            border_radius=None if is_flush else 4,
+            content_padding=0 if is_flush else ft.Padding.symmetric(horizontal=pad_x, vertical=0),
+            text_vertical_align=ft.VerticalAlignment.START,
+            text_align=text_align,
+            text_style=ft.TextStyle(
+                size=size,
+                weight=weight,
+                color=color,
+                height=height,
+            ),
+            hint_style=ft.TextStyle(size=size, color=TEXT_MUTED, height=height),
+            expand=expand,
+            on_focus=self._on_field_focus,
+            on_change=lambda e: (self._mark_edit_undo(), on_change(e.control.value or "")),
+        )
+
+    def _links_text(self, links: dict[str, Any]) -> ft.Control:
+        items = [format_display_link(str(v)) for v in links.values() if v]
+        if not items:
+            return ft.Container()
+        return ft.Text(
+            "  |  ".join(items),
+            size=11.5,
+            color=TEXT_SECONDARY,
+            text_align=ft.TextAlign.CENTER,
+        )
 
     def refresh(self) -> None:
         top_bar = self._build_top_bar()
@@ -161,6 +251,7 @@ class DocumentBuilderView:
                     size=13,
                     weight=ft.FontWeight.W_500,
                     color=TEXT_SECONDARY,
+                    expand=True,
                     max_lines=1,
                     overflow=ft.TextOverflow.ELLIPSIS,
                 ),
@@ -194,12 +285,6 @@ class DocumentBuilderView:
             ),
         )
 
-        edit_toggle = outline_button(
-            "Done editing" if self.edit_mode else "Edit text",
-            icon=ft.Icons.CHECK if self.edit_mode else ft.Icons.EDIT_OUTLINED,
-            on_click=lambda _: self._toggle_edit_mode(),
-        )
-
         undo_btn = ft.Container(
             bgcolor=BG_CARD,
             border=ft.Border.all(1, BORDER),
@@ -228,27 +313,52 @@ class DocumentBuilderView:
             ),
         )
 
-        right_actions = ft.Row(
-            spacing=8,
-            controls=[
-                edit_toggle,
-                undo_btn,
-                redo_btn,
-                soft_button("DOCX", on_click=lambda _: self._export("docx")),
-                primary_button("Export PDF", on_click=lambda _: self._export("pdf")),
+        # Single combined Export dropdown button styled like the primary orange button
+        export_btn = ft.PopupMenuButton(
+            tooltip="Export document",
+            content=ft.Container(
+                bgcolor=ACCENT,
+                border_radius=RADIUS_SM,
+                padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                content=ft.Row(
+                    spacing=6,
+                    tight=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Text("Export", size=13.5, weight=ft.FontWeight.W_600, color="#FFFFFF"),
+                        ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=17, color="#FFFFFF"),
+                    ],
+                ),
+            ),
+            items=[
+                ft.PopupMenuItem(
+                    content="Export as PDF",
+                    icon=ft.Icons.PICTURE_AS_PDF_OUTLINED,
+                    on_click=lambda _: self._export("pdf"),
+                ),
+                ft.PopupMenuItem(
+                    content="Export as DOCX",
+                    icon=ft.Icons.DESCRIPTION_OUTLINED,
+                    on_click=lambda _: self._export("docx"),
+                ),
             ],
         )
 
-        return ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        right_actions = ft.Row(
+            spacing=8,
+            tight=True,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[left_group, segmented, right_actions],
+            controls=[undo_btn, redo_btn, export_btn],
         )
 
-    def _toggle_edit_mode(self) -> None:
-        self.edit_mode = not self.edit_mode
-        self.refresh()
-        self.safe_update()
+        return ft.Row(
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[
+                ft.Container(expand=1, alignment=ft.Alignment(-1, 0), content=left_group),
+                segmented,
+                ft.Container(expand=1, alignment=ft.Alignment(1, 0), content=right_actions),
+            ],
+        )
 
     def _switch_mode(self, mode: Literal["resume", "cover_letter"]) -> None:
         self.mode = mode
@@ -258,6 +368,8 @@ class DocumentBuilderView:
         if mode == "resume" and self.app.resume is None:
             self._regenerate_async("resume")
             return
+        if mode == "cover_letter" and self.app.cover_letter:
+            self._normalize_cl_in_place()
         self.refresh()
         self.safe_update()
 
@@ -267,7 +379,13 @@ class DocumentBuilderView:
             is_user = msg.get("role") == "user"
             bubble = ft.Container(
                 bgcolor=ACCENT if is_user else BG_CHAT_BOT,
-                border_radius=RADIUS_MD,
+                border=None if is_user else ft.Border.all(1, BORDER),
+                border_radius=ft.BorderRadius.only(
+                    top_left=14,
+                    top_right=14,
+                    bottom_left=14 if is_user else 4,
+                    bottom_right=4 if is_user else 14,
+                ),
                 padding=ft.Padding.symmetric(horizontal=14, vertical=10),
                 content=ft.Text(
                     msg.get("text", ""),
@@ -291,7 +409,7 @@ class DocumentBuilderView:
                         alignment=ft.MainAxisAlignment.START,
                         controls=[
                             ft.Container(expand=True, alignment=ft.Alignment(-1, 0), content=bubble),
-                            ft.Container(width=28),
+                            ft.Container(width=24),
                         ],
                     )
                 )
@@ -300,7 +418,13 @@ class DocumentBuilderView:
             bubbles.append(
                 ft.Container(
                     bgcolor=BG_TINT,
-                    border_radius=RADIUS_MD,
+                    border=ft.Border.all(1, "#F5D7B2"),
+                    border_radius=ft.BorderRadius.only(
+                        top_left=14,
+                        top_right=14,
+                        bottom_left=4,
+                        bottom_right=14,
+                    ),
                     padding=ft.Padding.symmetric(horizontal=12, vertical=9),
                     content=ft.Row(
                         spacing=8,
@@ -315,101 +439,86 @@ class DocumentBuilderView:
 
         chat_list = ft.Column(
             expand=True,
-            spacing=12,
+            spacing=10,
             scroll=ft.ScrollMode.AUTO,
             auto_scroll=True,
             controls=bubbles,
         )
 
-        # Quick suggestion chips
-        chips = ft.Row(
-            wrap=True,
-            spacing=6,
-            run_spacing=6,
+        regen_chip = ft.Row(
             controls=[
                 ft.Container(
-                    bgcolor=BG_SUBTLE,
+                    bgcolor=BG_TINT,
+                    border=ft.Border.all(1, "#F5D7B2"),
                     border_radius=RADIUS_PILL,
                     padding=ft.Padding.symmetric(horizontal=10, vertical=5),
-                    on_click=lambda _, txt=s: self._quick_send(txt),
-                    content=ft.Text(s, size=11, color=TEXT_SECONDARY, weight=ft.FontWeight.W_500),
-                )
-                for s in (
-                    ["Keep to one page", "Add skills", "Remove skills"]
-                    if self.mode == "resume"
-                    else ["Make it more concise", "Emphasize technical impact"]
+                    on_click=(lambda _: self._regenerate_async(self.mode)) if not self.busy_message else None,
+                    content=ft.Row(
+                        spacing=4,
+                        tight=True,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Icon(ft.Icons.REFRESH, size=12, color=ACCENT_DARK),
+                            ft.Text("Regenerate", size=11, color=ACCENT_DARK, weight=ft.FontWeight.W_600),
+                        ],
+                    ),
                 )
             ],
         )
 
         input_field = ft.TextField(
             value=self.chat_input_text,
-            hint_text="Ask for a change, e.g. lead with my Cummins work",
+            hint_text="Ask for a change...",
             multiline=True,
             shift_enter=True,
+            dense=True,
             min_lines=1,
-            max_lines=3,
+            max_lines=4,
             expand=True,
-            bgcolor=BG_CARD,
+            border=ft.InputBorder.NONE,
+            bgcolor="transparent",
             color=TEXT_PRIMARY,
-            border_color=BORDER,
-            focused_border_color=ACCENT,
-            border_radius=RADIUS_SM,
-            text_size=12.5,
-            hint_style=ft.TextStyle(color=TEXT_MUTED, size=12),
-            content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+            text_size=13,
+            hint_style=ft.TextStyle(color=TEXT_MUTED, size=12.5),
+            content_padding=ft.Padding.symmetric(horizontal=8, vertical=6),
             on_change=lambda e: setattr(self, "chat_input_text", e.control.value or ""),
             on_submit=lambda _: self._send_chat(),
         )
 
-        send_btn = primary_button(
-            "Send",
-            disabled=bool(self.busy_message),
-            on_click=lambda _: self._send_chat(),
+        send_icon = ft.Container(
+            width=32,
+            height=32,
+            border_radius=RADIUS_SM,
+            bgcolor=ACCENT if not self.busy_message else BORDER,
+            alignment=ft.Alignment(0, 0),
+            tooltip="Send",
+            on_click=(lambda _: self._send_chat()) if not self.busy_message else None,
+            content=ft.Icon(ft.Icons.ARROW_UPWARD, size=17, color="#FFFFFF"),
         )
 
-        regen_row = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            controls=[
-                ft.Text("Tailor with chat", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                ft.TextButton(
-                    "Regenerate",
-                    style=ft.ButtonStyle(color=ACCENT_DARK, padding=ft.Padding.symmetric(horizontal=6, vertical=2)),
-                    disabled=bool(self.busy_message),
-                    on_click=lambda _: self._regenerate_async(self.mode),
-                ),
-            ],
-        )
-
-        return ft.Container(
-            width=355,
+        composer = ft.Container(
             bgcolor=BG_CARD,
             border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_LG,
-            padding=16,
-            shadow=PAPER_SHADOW,
-            content=ft.Column(
-                expand=True,
-                spacing=12,
-                controls=[
-                    regen_row,
-                    ft.Divider(height=1, color=BORDER),
-                    chat_list,
-                    chips,
-                    ft.Row(
-                        spacing=8,
-                        vertical_alignment=ft.CrossAxisAlignment.END,
-                        controls=[input_field, send_btn],
-                    ),
-                ],
+            border_radius=RADIUS_MD,
+            padding=ft.Padding.symmetric(horizontal=6, vertical=6),
+            shadow=CARD_SHADOW,
+            content=ft.Row(
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[input_field, send_icon],
             ),
         )
 
-    def _quick_send(self, text: str) -> None:
-        if self.busy_message:
-            return
-        self.chat_input_text = text
-        self._send_chat()
+        return ft.Container(
+            width=340,
+            border=ft.Border.only(right=ft.BorderSide(1, BORDER)),
+            padding=ft.Padding.only(right=20, top=6, bottom=4),
+            content=ft.Column(
+                expand=True,
+                spacing=12,
+                controls=[chat_list, regen_chip, composer],
+            ),
+        )
 
     def _send_chat(self) -> None:
         text = self.chat_input_text.strip()
@@ -425,6 +534,8 @@ class DocumentBuilderView:
             changed, reply = self.state.apply_chat_edit(self.app, self.mode, text)
             if not changed and self.undo_stack:
                 self.undo_stack.pop()
+            if self.mode == "cover_letter" and self.app.cover_letter:
+                self._normalize_cl_in_place()
             self.app.chat_history.append({"role": "assistant", "text": reply})
             self.state.store.update(self.app)
             self.busy_message = None
@@ -445,6 +556,7 @@ class DocumentBuilderView:
                     _, msg, _ = self.state.generate_resume_for_app(self.app, on_progress=self._set_busy)
                 else:
                     _, msg, _ = self.state.generate_cover_letter_for_app(self.app, on_progress=self._set_busy)
+                    self._normalize_cl_in_place()
                 self.app.chat_history.append({"role": "assistant", "text": msg})
                 self.state.store.update(self.app)
                 self.busy_message = None
@@ -481,7 +593,7 @@ class DocumentBuilderView:
                     ),
                 )
             else:
-                paper_content = self._render_resume_editor() if self.edit_mode else self._render_resume_paper()
+                paper_content = self._render_resume_paper()
         else:
             if self.app.cover_letter is None:
                 paper_content = ft.Container(
@@ -501,14 +613,14 @@ class DocumentBuilderView:
                     ),
                 )
             else:
-                paper_content = self._render_cover_letter_editor() if self.edit_mode else self._render_cover_letter_paper()
+                paper_content = self._render_cover_letter_paper()
 
         paper = ft.Container(
             width=760,
             bgcolor=BG_CARD,
             border=ft.Border.all(1, BORDER),
             border_radius=RADIUS_MD,
-            padding=ft.Padding.symmetric(horizontal=44, vertical=38),
+            padding=ft.Padding.symmetric(horizontal=48, vertical=40),
             shadow=PAPER_SHADOW,
             content=paper_content,
         )
@@ -524,125 +636,10 @@ class DocumentBuilderView:
         )
 
     def _render_resume_paper(self) -> ft.Control:
-        resume = resume_from_dict(self.app.resume)
-        links_str = " | ".join(f"{k}: {v}" for k, v in resume.header.links.items() if v)
-
-        controls: list[ft.Control] = [
-            ft.Text(resume.header.name, size=24, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-            ft.Text(links_str, size=12, color=TEXT_SECONDARY),
-            ft.Container(height=6),
-        ]
-
-        for sec in resume.sections:
-            if not sec.items:
-                continue
-            controls.append(
-                ft.Column(
-                    spacing=4,
-                    controls=[
-                        ft.Text(sec.title, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                        ft.Container(height=2, bgcolor=ACCENT),
-                    ],
-                )
-            )
-            controls.append(ft.Container(height=4))
-
-            for idx, item in enumerate(sec.items):
-                cls_name = type(item).__name__
-                if cls_name == "ExpItem":
-                    date_str = f"{fmt_display_date(item.start_date)} – {fmt_display_date(item.end_date)}"
-                    is_lead = sec.title in ("Experience", "Extracurriculars") and idx == 0 and sec == resume.sections[0]
-                    header_line = ft.Container(
-                        bgcolor=BG_TINT if is_lead else "transparent",
-                        border_radius=4,
-                        padding=ft.Padding.symmetric(horizontal=6, vertical=2) if is_lead else 0,
-                        content=ft.Text(
-                            spans=[
-                                ft.TextSpan(item.company, style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
-                                ft.TextSpan(f", {item.title} | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
-                            ],
-                            size=12.5,
-                        ),
-                    )
-                    controls.append(header_line)
-                    for b in item.bullets:
-                        controls.append(
-                            ft.Row(
-                                spacing=8,
-                                vertical_alignment=ft.CrossAxisAlignment.START,
-                                controls=[
-                                    ft.Text("•", size=12.5, color=TEXT_PRIMARY),
-                                    ft.Text(b, size=12.5, color=TEXT_PRIMARY, expand=True),
-                                ],
-                            )
-                        )
-                    controls.append(ft.Container(height=4))
-
-                elif cls_name == "ProjectItem":
-                    date_str = f"{fmt_display_date(item.start_date)} – {fmt_display_date(item.end_date)}"
-                    controls.append(
-                        ft.Text(
-                            spans=[
-                                ft.TextSpan(item.title, style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
-                                ft.TextSpan(f" | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
-                            ],
-                            size=12.5,
-                        )
-                    )
-                    if item.summary:
-                        controls.append(
-                            ft.Row(
-                                spacing=8,
-                                vertical_alignment=ft.CrossAxisAlignment.START,
-                                controls=[
-                                    ft.Text("•", size=12.5, color=TEXT_PRIMARY),
-                                    ft.Text(item.summary, size=12.5, color=TEXT_PRIMARY, expand=True),
-                                ],
-                            )
-                        )
-                    controls.append(ft.Container(height=4))
-
-                elif cls_name == "EducationItem":
-                    date_str = f"{fmt_display_date(item.start_date)} – {fmt_display_date(item.end_date)}"
-                    controls.append(
-                        ft.Text(
-                            spans=[
-                                ft.TextSpan(item.title, style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
-                                ft.TextSpan(f", {item.degree} | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
-                            ],
-                            size=12.5,
-                        )
-                    )
-                    if item.relevant_courses:
-                        controls.append(
-                            ft.Text(
-                                f"Relevant Coursework: {', '.join(item.relevant_courses)}",
-                                size=12,
-                                color=TEXT_SECONDARY,
-                            )
-                        )
-                    controls.append(ft.Container(height=4))
-
-                elif cls_name == "SkillItem":
-                    controls.append(
-                        ft.Text(
-                            spans=[
-                                ft.TextSpan(f"{item.title}: ", style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
-                                ft.TextSpan(", ".join(item.items), style=ft.TextStyle(color=TEXT_PRIMARY)),
-                            ],
-                            size=12.5,
-                        )
-                    )
-
-            controls.append(ft.Container(height=8))
-
-        return ft.Column(spacing=4, controls=controls)
-
-    def _render_resume_editor(self) -> ft.Control:
         data = self.app.resume
         sections = data.get("sections", [])
 
-        def _save_resume() -> None:
+        def _save() -> None:
             self.state.store.update(self.app)
 
         def _move_section(si: int, delta: int) -> None:
@@ -650,244 +647,383 @@ class DocumentBuilderView:
             if 0 <= ni < len(sections):
                 self._push_undo()
                 sections[si], sections[ni] = sections[ni], sections[si]
-                _save_resume()
+                _save()
                 self.refresh()
                 self.safe_update()
 
-        def _delete_section(si: int) -> None:
-            self._push_undo()
-            sections.pop(si)
-            _save_resume()
-            self.refresh()
-            self.safe_update()
-
-        def _delete_item(si: int, ii: int) -> None:
-            self._push_undo()
-            sections[si]["items"].pop(ii)
-            _save_resume()
-            self.refresh()
-            self.safe_update()
-
         def _add_bullet(si: int, ii: int) -> None:
             self._push_undo()
-            sections[si]["items"][ii].setdefault("bullets", []).append("New bullet point")
-            _save_resume()
+            sections[si]["items"][ii].setdefault("bullets", []).append("")
+            _save()
             self.refresh()
             self.safe_update()
 
         def _del_bullet(si: int, ii: int, bi: int) -> None:
             self._push_undo()
             sections[si]["items"][ii]["bullets"].pop(bi)
-            _save_resume()
+            _save()
+            self.refresh()
+            self.safe_update()
+
+        def _del_item(si: int, ii: int) -> None:
+            self._push_undo()
+            sections[si]["items"].pop(ii)
+            _save()
             self.refresh()
             self.safe_update()
 
         controls: list[ft.Control] = [
-            ft.Text("Editing Resume — changes save automatically", size=12, color=ACCENT_DARK, weight=ft.FontWeight.W_600),
-            ft.TextField(
-                value=data["header"]["name"],
-                label="Full name",
-                border_color=BORDER,
-                focused_border_color=ACCENT,
-                text_style=ft.TextStyle(size=18, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                on_change=lambda e: (data["header"].__setitem__("name", e.control.value or ""), _save_resume()),
+            self._inline_field(
+                data["header"]["name"],
+                lambda v: (data["header"].__setitem__("name", v), _save()),
+                size=24,
+                weight=ft.FontWeight.BOLD,
+                multiline=False,
+                pad_x=0,
+                height=1.15,
+                text_align=ft.TextAlign.CENTER,
+            ),
+            ft.Container(
+                alignment=ft.Alignment(0, 0),
+                padding=ft.Padding.only(top=2, bottom=14),
+                content=self._links_text(data["header"].get("links", {})),
             ),
         ]
 
         for si, sec in enumerate(sections):
-            sec_header = ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Text(sec["title"], size=14.5, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                    ft.Row(
-                        spacing=2,
-                        controls=[
-                            ft.IconButton(ft.Icons.ARROW_UPWARD, icon_size=16, tooltip="Move up", disabled=(si == 0), on_click=lambda _, i=si: _move_section(i, -1)),
-                            ft.IconButton(ft.Icons.ARROW_DOWNWARD, icon_size=16, tooltip="Move down", disabled=(si == len(sections) - 1), on_click=lambda _, i=si: _move_section(i, 1)),
-                            ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_size=16, icon_color=DANGER, tooltip="Remove section", on_click=lambda _, i=si: _delete_section(i)),
-                        ],
-                    ),
-                ],
+            if not sec.get("items"):
+                continue
+
+            controls.append(
+                ft.Column(
+                    spacing=2,
+                    controls=[
+                        ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Text(sec["title"], size=13.5, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                ft.Row(
+                                    spacing=0,
+                                    tight=True,
+                                    controls=[
+                                        ft.IconButton(
+                                            ft.Icons.ARROW_UPWARD,
+                                            icon_size=14,
+                                            icon_color=TEXT_MUTED,
+                                            padding=0,
+                                            width=24,
+                                            height=24,
+                                            tooltip="Move section up",
+                                            disabled=(si == 0),
+                                            on_click=lambda _, i=si: _move_section(i, -1),
+                                        ),
+                                        ft.IconButton(
+                                            ft.Icons.ARROW_DOWNWARD,
+                                            icon_size=14,
+                                            icon_color=TEXT_MUTED,
+                                            padding=0,
+                                            width=24,
+                                            height=24,
+                                            tooltip="Move section down",
+                                            disabled=(si == len(sections) - 1),
+                                            on_click=lambda _, i=si: _move_section(i, 1),
+                                        ),
+                                    ],
+                                ),
+                            ],
+                        ),
+                        ft.Container(height=2, bgcolor=ACCENT),
+                    ],
+                )
             )
-            controls.append(ft.Container(height=6))
-            controls.append(sec_header)
-            controls.append(ft.Container(height=2, bgcolor=ACCENT))
+            controls.append(ft.Container(height=4))
 
             for ii, item in enumerate(sec.get("items", [])):
                 kind = item.get("_kind")
-                item_controls: list[ft.Control] = []
-
                 if kind == "ExpItem":
-                    item_controls.append(
-                        ft.Row(
+                    date_str = f"{fmt_display_date(item.get('start_date'))} – {fmt_display_date(item.get('end_date'))}"
+                    is_lead = sec["title"] in ("Experience", "Extracurriculars") and ii == 0 and si == 0
+                    header_row = ft.Container(
+                        bgcolor=BG_TINT if is_lead else "transparent",
+                        border_radius=4,
+                        padding=ft.Padding.symmetric(horizontal=6, vertical=2) if is_lead else ft.Padding.all(0),
+                        content=ft.Row(
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             controls=[
-                                ft.Text(f"{item.get('company', '')} — {item.get('title', '')}", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY, expand=True),
-                                ft.IconButton(ft.Icons.CLOSE, icon_size=15, icon_color=TEXT_MUTED, tooltip="Remove role", on_click=lambda _, s=si, j=ii: _delete_item(s, j)),
+                                ft.Text(
+                                    spans=[
+                                        ft.TextSpan(item.get("company", ""), style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
+                                        ft.TextSpan(f", {item.get('title', '')} | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
+                                    ],
+                                    size=12.5,
+                                    expand=True,
+                                ),
+                                ft.IconButton(
+                                    ft.Icons.CLOSE,
+                                    icon_size=13,
+                                    icon_color=BORDER,
+                                    padding=0,
+                                    width=20,
+                                    height=20,
+                                    tooltip="Remove role",
+                                    on_click=lambda _, s=si, j=ii: _del_item(s, j),
+                                ),
                             ],
-                        )
+                        ),
                     )
-                    for bi, bullet in enumerate(item.get("bullets", [])):
-                        item_controls.append(
+                    controls.append(header_row)
+                    for bi, b in enumerate(item.get("bullets", [])):
+                        controls.append(
                             ft.Row(
-                                spacing=6,
-                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                spacing=4,
+                                vertical_alignment=ft.CrossAxisAlignment.START,
                                 controls=[
-                                    ft.TextField(
-                                        value=bullet,
-                                        multiline=True,
-                                        min_lines=1,
-                                        max_lines=3,
+                                    ft.Container(padding=ft.Padding.only(left=6), content=ft.Text("•", size=12.5, style=ft.TextStyle(color=TEXT_PRIMARY, height=1.42))),
+                                    self._inline_field(
+                                        b,
+                                        lambda v, s=si, j=ii, idx=bi: (sections[s]["items"][j]["bullets"].__setitem__(idx, v), _save()),
+                                        size=12.5,
                                         expand=True,
-                                        text_size=12.5,
-                                        border_color=BORDER,
-                                        focused_border_color=ACCENT,
-                                        on_change=lambda e, s=si, j=ii, b=bi: (sections[s]["items"][j]["bullets"].__setitem__(b, e.control.value or ""), _save_resume()),
+                                        hint_text="Describe impact...",
                                     ),
-                                    ft.IconButton(ft.Icons.REMOVE_CIRCLE_OUTLINE, icon_size=15, icon_color=TEXT_MUTED, on_click=lambda _, s=si, j=ii, b=bi: _del_bullet(s, j, b)),
+                                    ft.IconButton(
+                                        ft.Icons.CLOSE,
+                                        icon_size=12,
+                                        icon_color=BORDER,
+                                        padding=0,
+                                        width=18,
+                                        height=22,
+                                        tooltip="Remove bullet",
+                                        on_click=lambda _, s=si, j=ii, idx=bi: _del_bullet(s, j, idx),
+                                    ),
                                 ],
                             )
                         )
-                    item_controls.append(
-                        ft.TextButton("+ Add bullet", style=ft.ButtonStyle(color=ACCENT_DARK), on_click=lambda _, s=si, j=ii: _add_bullet(s, j))
+                    controls.append(
+                        ft.Container(
+                            padding=ft.Padding.only(left=18, bottom=4),
+                            on_click=lambda _, s=si, j=ii: _add_bullet(s, j),
+                            content=ft.Text("+ Add bullet", size=11, color=TEXT_MUTED),
+                        )
                     )
 
                 elif kind == "ProjectItem":
-                    item_controls.append(
+                    date_str = f"{fmt_display_date(item.get('start_date'))} – {fmt_display_date(item.get('end_date'))}"
+                    controls.append(
                         ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                             controls=[
-                                ft.Text(item.get("title", ""), size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY, expand=True),
-                                ft.IconButton(ft.Icons.CLOSE, icon_size=15, icon_color=TEXT_MUTED, on_click=lambda _, s=si, j=ii: _delete_item(s, j)),
-                            ]
+                                ft.Text(
+                                    spans=[
+                                        ft.TextSpan(item.get("title", ""), style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
+                                        ft.TextSpan(f" | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
+                                    ],
+                                    size=12.5,
+                                    expand=True,
+                                ),
+                                ft.IconButton(
+                                    ft.Icons.CLOSE,
+                                    icon_size=13,
+                                    icon_color=BORDER,
+                                    padding=0,
+                                    width=20,
+                                    height=20,
+                                    tooltip="Remove project",
+                                    on_click=lambda _, s=si, j=ii: _del_item(s, j),
+                                ),
+                            ],
                         )
                     )
-                    item_controls.append(
-                        ft.TextField(
-                            value=item.get("summary", ""),
-                            multiline=True,
-                            min_lines=1,
-                            max_lines=4,
-                            text_size=12.5,
-                            border_color=BORDER,
-                            focused_border_color=ACCENT,
-                            on_change=lambda e, s=si, j=ii: (sections[s]["items"][j].__setitem__("summary", e.control.value or ""), _save_resume()),
+                    controls.append(
+                        ft.Row(
+                            spacing=4,
+                            vertical_alignment=ft.CrossAxisAlignment.START,
+                            controls=[
+                                ft.Container(padding=ft.Padding.only(left=6), content=ft.Text("•", size=12.5, style=ft.TextStyle(color=TEXT_PRIMARY, height=1.42))),
+                                self._inline_field(
+                                    item.get("summary", ""),
+                                    lambda v, s=si, j=ii: (sections[s]["items"][j].__setitem__("summary", v), _save()),
+                                    size=12.5,
+                                    expand=True,
+                                    hint_text="Project summary...",
+                                ),
+                            ],
                         )
                     )
+                    controls.append(ft.Container(height=4))
 
                 elif kind == "EducationItem":
-                    item_controls.append(
-                        ft.Text(f"{item.get('title', '')} — {item.get('degree', '')}", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)
-                    )
-                    item_controls.append(
-                        ft.TextField(
-                            value=", ".join(item.get("relevant_courses", [])),
-                            label="Relevant coursework (comma-separated)",
-                            text_size=12.5,
-                            border_color=BORDER,
-                            focused_border_color=ACCENT,
-                            on_change=lambda e, s=si, j=ii: (
-                                sections[s]["items"][j].__setitem__(
-                                    "relevant_courses",
-                                    [c.strip() for c in (e.control.value or "").split(",") if c.strip()],
-                                ),
-                                _save_resume(),
-                            ),
+                    date_str = f"{fmt_display_date(item.get('start_date'))} – {fmt_display_date(item.get('end_date'))}"
+                    controls.append(
+                        ft.Text(
+                            spans=[
+                                ft.TextSpan(item.get("title", ""), style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)),
+                                ft.TextSpan(f", {item.get('degree', '')} | {date_str}", style=ft.TextStyle(color=TEXT_PRIMARY)),
+                            ],
+                            size=12.5,
                         )
                     )
+                    controls.append(
+                        ft.Row(
+                            spacing=2,
+                            vertical_alignment=ft.CrossAxisAlignment.START,
+                            controls=[
+                                ft.Text(
+                                    "Coursework:",
+                                    size=12,
+                                    weight=ft.FontWeight.W_600,
+                                    style=ft.TextStyle(color=TEXT_SECONDARY, height=1.42),
+                                ),
+                                self._inline_field(
+                                    ", ".join(item.get("relevant_courses", [])),
+                                    lambda v, s=si, j=ii: (
+                                        sections[s]["items"][j].__setitem__(
+                                            "relevant_courses",
+                                            [c.strip() for c in v.split(",") if c.strip()],
+                                        ),
+                                        _save(),
+                                    ),
+                                    size=12,
+                                    height=1.42,
+                                    color=TEXT_SECONDARY,
+                                    expand=True,
+                                ),
+                            ],
+                        )
+                    )
+                    controls.append(ft.Container(height=4))
 
                 elif kind == "SkillItem":
-                    item_controls.append(
-                        ft.TextField(
-                            value=", ".join(item.get("items", [])),
-                            label=item.get("title", "Skills"),
-                            text_size=12.5,
-                            border_color=BORDER,
-                            focused_border_color=ACCENT,
-                            on_change=lambda e, s=si, j=ii: (
-                                sections[s]["items"][j].__setitem__(
-                                    "items",
-                                    [c.strip() for c in (e.control.value or "").split(",") if c.strip()],
+                    controls.append(
+                        ft.Row(
+                            spacing=2,
+                            vertical_alignment=ft.CrossAxisAlignment.START,
+                            controls=[
+                                ft.Text(
+                                    f"{item.get('title', '')}:",
+                                    size=12.5,
+                                    weight=ft.FontWeight.BOLD,
+                                    style=ft.TextStyle(color=TEXT_PRIMARY, height=1.42),
                                 ),
-                                _save_resume(),
-                            ),
+                                self._inline_field(
+                                    ", ".join(item.get("items", [])),
+                                    lambda v, s=si, j=ii: (
+                                        sections[s]["items"][j].__setitem__(
+                                            "items",
+                                            [c.strip() for c in v.split(",") if c.strip()],
+                                        ),
+                                        _save(),
+                                    ),
+                                    size=12.5,
+                                    height=1.42,
+                                    expand=True,
+                                ),
+                            ],
                         )
                     )
 
-                controls.append(
-                    ft.Container(
-                        bgcolor=BG_CANVAS,
-                        border=ft.Border.all(1, BORDER),
-                        border_radius=RADIUS_SM,
-                        padding=10,
-                        content=ft.Column(spacing=6, controls=item_controls),
-                    )
-                )
+            controls.append(ft.Container(height=8))
 
-        return ft.Column(spacing=8, controls=controls)
+        return ft.Column(spacing=3, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=controls)
 
     def _render_cover_letter_paper(self) -> ft.Control:
-        cl = cover_letter_from_dict(self.app.cover_letter)
-        links_str = " | ".join(f"{k}: {v}" for k, v in cl.header.links.items() if v)
-        controls: list[ft.Control] = [
-            ft.Text(cl.header.name, size=24, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-            ft.Text(links_str, size=12, color=TEXT_SECONDARY),
-            ft.Container(height=2, bgcolor=ACCENT, margin=ft.Margin.only(top=8, bottom=14)),
-        ]
-        for para in cl.paras:
-            controls.append(ft.Text(para, size=13, color=TEXT_PRIMARY))
-            controls.append(ft.Container(height=8))
-        return ft.Column(spacing=4, controls=controls)
-
-    def _render_cover_letter_editor(self) -> ft.Control:
         data = self.app.cover_letter
         paras = data.setdefault("paras", [])
 
-        def _save_cl() -> None:
+        def _save() -> None:
             self.state.store.update(self.app)
 
         def _add_para() -> None:
             self._push_undo()
-            paras.append("")
-            _save_cl()
+            insert_at = max(0, len(paras) - 1) if paras and "sincerely" in paras[-1].lower() else len(paras)
+            paras.insert(insert_at, "")
+            _save()
             self.refresh()
             self.safe_update()
 
-        def _del_para(i: int) -> None:
+        def _del_para(idx: int) -> None:
             self._push_undo()
-            paras.pop(i)
-            _save_cl()
+            paras.pop(idx)
+            _save()
             self.refresh()
             self.safe_update()
 
         controls: list[ft.Control] = [
-            ft.Text("Editing Cover Letter — changes save automatically", size=12, color=ACCENT_DARK, weight=ft.FontWeight.W_600),
-            ft.Text(data["header"]["name"], size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-            ft.Container(height=2, bgcolor=ACCENT, margin=ft.Margin.only(bottom=8)),
+            self._inline_field(
+                data["header"]["name"],
+                lambda v: (data["header"].__setitem__("name", v), _save()),
+                size=24,
+                weight=ft.FontWeight.BOLD,
+                multiline=False,
+                pad_x=0,
+                height=1.15,
+                text_align=ft.TextAlign.CENTER,
+            ),
+            ft.Container(
+                alignment=ft.Alignment(0, 0),
+                padding=ft.Padding.only(top=2, bottom=10),
+                content=self._links_text(data["header"].get("links", {})),
+            ),
+            ft.Container(height=2, bgcolor=ACCENT, margin=ft.Margin.only(bottom=18)),
+            ft.Container(
+                padding=ft.Padding.only(bottom=10),
+                content=ft.Text(
+                    datetime.now().strftime("%B %d, %Y"),
+                    size=12.5,
+                    color=TEXT_MUTED,
+                ),
+            ),
         ]
+
+        add_para_btn = ft.Container(
+            padding=ft.Padding.only(top=2, bottom=10),
+            on_click=lambda _: _add_para(),
+            content=ft.Text("+ Add paragraph", size=12, weight=ft.FontWeight.W_600, color=ACCENT_DARK),
+        )
+
+        signoff_keywords = ("sincerely", "best regards", "warm regards", "regards,", "respectfully", "best,")
+        signoff_idx: Optional[int] = None
+        if paras and any(kw in paras[-1].lower() for kw in signoff_keywords):
+            signoff_idx = len(paras) - 1
+
         for i, p in enumerate(paras):
+            if signoff_idx is not None and i == signoff_idx:
+                controls.append(add_para_btn)
             controls.append(
                 ft.Row(
-                    spacing=6,
+                    spacing=4,
                     vertical_alignment=ft.CrossAxisAlignment.START,
                     controls=[
-                        ft.TextField(
-                            value=p,
-                            multiline=True,
-                            min_lines=2,
-                            max_lines=8,
+                        self._inline_field(
+                            p,
+                            lambda v, idx=i: (paras.__setitem__(idx, v), _save()),
+                            size=13.5,
+                            height=1.55,
                             expand=True,
-                            text_size=13,
-                            border_color=BORDER,
-                            focused_border_color=ACCENT,
-                            on_change=lambda e, idx=i: (paras.__setitem__(idx, e.control.value or ""), _save_cl()),
+                            hint_text="Write a paragraph...",
+                            pad_x=0,
                         ),
-                        ft.IconButton(ft.Icons.DELETE_OUTLINE, icon_size=16, icon_color=DANGER, on_click=lambda _, idx=i: _del_para(idx)),
+                        ft.IconButton(
+                            ft.Icons.CLOSE,
+                            icon_size=13,
+                            icon_color=BORDER,
+                            padding=0,
+                            width=20,
+                            height=24,
+                            tooltip="Remove paragraph",
+                            on_click=lambda _, idx=i: _del_para(idx),
+                        ),
                     ],
                 )
             )
-        controls.append(soft_button("+ Add paragraph", on_click=lambda _: _add_para()))
-        return ft.Column(spacing=10, controls=controls)
+            controls.append(ft.Container(height=8))
+
+        if signoff_idx is None:
+            controls.append(add_para_btn)
+
+        return ft.Column(spacing=2, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=controls)
 
     def _export(self, fmt: Literal["pdf", "docx"]) -> None:
         try:

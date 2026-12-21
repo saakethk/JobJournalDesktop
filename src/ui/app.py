@@ -84,6 +84,8 @@ class JobJournalApp:
         snack = ft.SnackBar(
             content=ft.Text(message, color="#FFFFFF", size=13),
             bgcolor=DANGER if is_error else TEXT_PRIMARY,
+            show_close_icon=True,
+            close_icon_color="#FFFFFF",
             action=action_label,
             on_action=(lambda _: on_action()) if (action_label and on_action) else None,
             duration=4500 if action_label else 3500,

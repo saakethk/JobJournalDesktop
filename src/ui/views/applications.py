@@ -44,6 +44,12 @@ EMPTY_HINTS: dict[StageType, str] = {
     "Offer": "Offers land here. Fingers\ncrossed.",
 }
 
+BRAND = "#B85314"
+BRAND_HOVER = "#9E450F"
+SURFACE_SOFT = "#FBF8F3"
+PEACH_BG = "#FCECD9"
+PEACH_FG = "#9A4510"
+
 
 class ApplicationsView:
     """Renders the Applications Kanban board, slide-over drawers, and live generation progress."""
@@ -68,6 +74,10 @@ class ApplicationsView:
         self.selected_app_id: Optional[str] = None
         self.wizard_step: Optional[int] = None
         self.busy_message: Optional[str] = None
+        self._dragging_app_id: Optional[str] = None
+        self._hover_stage: Optional[StageType] = None
+        self._reqs_expanded: bool = False
+        self._jd_expanded: bool = False
 
         # Wizard draft state
         self.wiz_jd: str = ""
@@ -99,58 +109,78 @@ class ApplicationsView:
 
     def refresh(self) -> None:
         apps = self.state.store.applications
-        applied_count = sum(1 for a in apps if a.stage in ("Applied", "Interviewing", "Offer"))
-        interview_count = sum(1 for a in apps if a.stage in ("Interviewing", "Offer"))
 
-        search_box = ft.TextField(
-            value=self.search_query,
-            hint_text="Search company or role",
-            prefix_icon=ft.Icons.SEARCH,
-            suffix=(
-                ft.IconButton(
-                    icon=ft.Icons.CLOSE,
-                    icon_size=16,
-                    icon_color=TEXT_MUTED,
-                    on_click=lambda _: self._clear_search(),
-                )
-                if self.search_query
-                else None
-            ),
-            width=265,
+        search_box = ft.Container(
+            width=260,
             height=40,
-            bgcolor=BG_CARD,
-            color=TEXT_PRIMARY,
-            border_color=BORDER,
-            focused_border_color=ACCENT,
+            bgcolor=SURFACE_SOFT,
+            border=ft.Border.all(1, BORDER),
             border_radius=RADIUS_SM,
-            text_size=13.5,
-            content_padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-            on_change=self._on_search_change,
+            padding=ft.Padding.only(left=12, right=6),
+            content=ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(ft.Icons.SEARCH, size=17, color=TEXT_MUTED),
+                    ft.TextField(
+                        value=self.search_query,
+                        hint_text="Search company or role",
+                        expand=True,
+                        dense=True,
+                        border=ft.InputBorder.NONE,
+                        filled=False,
+                        content_padding=0,
+                        color=TEXT_PRIMARY,
+                        text_size=13.5,
+                        hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+                        on_change=self._on_search_change,
+                    ),
+                    ft.Container(
+                        width=24,
+                        height=24,
+                        border_radius=RADIUS_SM,
+                        alignment=ft.Alignment(0, 0),
+                        on_click=lambda _: self._clear_search(),
+                        content=ft.Icon(ft.Icons.CLOSE, size=15, color=TEXT_MUTED),
+                    )
+                    if self.search_query
+                    else ft.Container(),
+                ],
+            ),
         )
 
-        header = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.Column(
-                    spacing=2,
-                    controls=[
-                        ft.Text("Applications", size=28, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                        ft.Text(
-                            f"{applied_count} applied · {interview_count} interviews so far",
-                            size=13.5,
-                            color=TEXT_MUTED,
-                        ),
-                    ],
-                ),
-                ft.Row(
-                    spacing=12,
-                    controls=[
-                        search_box,
-                        primary_button("+ New application", on_click=lambda _: self._open_wizard(1)),
-                    ],
-                ),
-            ],
+        new_btn = ft.Button(
+            content="+ New application",
+            height=40,
+            on_click=lambda _: self._open_wizard(1),
+            style=ft.ButtonStyle(
+                bgcolor={
+                    ft.ControlState.DEFAULT: BRAND,
+                    ft.ControlState.HOVERED: BRAND_HOVER,
+                },
+                color="#FFFFFF",
+                text_style=ft.TextStyle(size=13.5, weight=ft.FontWeight.W_600),
+                shape=ft.RoundedRectangleBorder(radius=RADIUS_SM),
+                padding=ft.Padding.symmetric(horizontal=16),
+                elevation=0,
+            ),
+        )
+
+        header = ft.Container(
+            bgcolor=BG_CARD,
+            padding=ft.Padding.symmetric(horizontal=22, vertical=20),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text("Applications", size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[search_box, new_btn],
+                    ),
+                ],
+            ),
         )
 
         q = self.search_query.strip().lower()
@@ -160,7 +190,7 @@ class ApplicationsView:
         ]
 
         columns = ft.Row(
-            spacing=16,
+            spacing=0,
             expand=True,
             vertical_alignment=ft.CrossAxisAlignment.STRETCH,
             controls=[self._build_column(stage, [a for a in filtered if a.stage == stage]) for stage in STAGES],
@@ -168,11 +198,19 @@ class ApplicationsView:
 
         board = ft.Container(
             expand=True,
-            padding=ft.Padding.symmetric(horizontal=32, vertical=26),
+            bgcolor=BG_CARD,
             content=ft.Column(
-                spacing=22,
+                spacing=0,
                 expand=True,
-                controls=[header, columns],
+                controls=[
+                    header,
+                    ft.Divider(height=1, color=BORDER),
+                    ft.Container(
+                        expand=True,
+                        padding=0,
+                        content=columns,
+                    ),
+                ],
             ),
         )
 
@@ -184,10 +222,17 @@ class ApplicationsView:
         if self.selected_app_id is not None:
             app = self.state.store.get(self.selected_app_id)
             if app is not None:
-                layers.append(self._wrap_drawer(self._build_detail_drawer(app), on_dismiss=self._close_drawers))
+                layers.append(
+                    self._wrap_drawer(
+                        self._build_detail_drawer(app),
+                        on_dismiss=self._close_drawers,
+                        bgcolor=BG_CARD,
+                        padding=0,
+                    )
+                )
         if self.wizard_step is not None:
             content = self._build_wizard_step1() if self.wizard_step == 1 else self._build_wizard_step2()
-            layers.append(self._wrap_drawer(content, on_dismiss=self._close_drawers))
+            layers.append(self._wrap_drawer(content, on_dismiss=self._close_drawers, bgcolor=BG_CARD, padding=0))
         if self.busy_message:
             layers.append(self._build_progress_overlay(self.busy_message))
         return layers
@@ -209,7 +254,7 @@ class ApplicationsView:
                     spacing=14,
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     controls=[
-                        ft.ProgressRing(color=ACCENT, stroke_width=3, width=34, height=34),
+                        ft.ProgressRing(color=BRAND, stroke_width=3, width=34, height=34),
                         ft.Text("Working on it...", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                         ft.Text(
                             message,
@@ -232,71 +277,193 @@ class ApplicationsView:
         self.refresh()
         self.safe_update()
 
-    def _build_column(self, stage: StageType, items: list[ApplicationRecord]) -> ft.Container:
+    def _build_column(self, stage: StageType, items: list[ApplicationRecord]) -> ft.Control:
         col_header_left = ft.Row(
             spacing=8,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
-                ft.Text(stage, size=14, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                ft.Text(
+                    stage.upper(),
+                    size=11.5,
+                    weight=ft.FontWeight.BOLD,
+                    style=ft.TextStyle(color=TEXT_MUTED, letter_spacing=0.6),
+                ),
                 ft.Container(
-                    content=ft.Text(str(len(items)), size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                    bgcolor=BG_CARD,
+                    content=ft.Text(str(len(items)), size=11, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                    bgcolor=SURFACE_SOFT,
+                    border=ft.Border.all(1, BORDER),
                     border_radius=RADIUS_PILL,
-                    padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                    padding=ft.Padding.symmetric(horizontal=7, vertical=1),
                 ),
             ],
         )
 
-        col_header_controls: list[ft.Control] = [col_header_left]
-        if stage == "Saved":
-            col_header_controls.append(
-                ft.IconButton(
-                    icon=ft.Icons.ADD,
-                    icon_color=ACCENT_DARK,
-                    icon_size=18,
-                    tooltip="Save a new role",
-                    on_click=lambda _: self._open_wizard(1, default_stage="Saved"),
-                )
-            )
-
-        col_header = ft.Row(
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=col_header_controls,
+        col_header = ft.Container(
+            height=28,
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.START,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[col_header_left],
+            ),
         )
 
         if not items:
-            body: ft.Control = ft.Container(
-                content=ft.Text(
-                    EMPTY_HINTS[stage],
-                    size=12.5,
-                    color=TEXT_MUTED,
-                    text_align=ft.TextAlign.CENTER,
-                ),
-                border=ft.Border.all(1, BORDER_STRONG),
-                border_radius=RADIUS_MD,
-                padding=ft.Padding.symmetric(horizontal=16, vertical=26),
-                alignment=ft.Alignment(0, 0),
-                on_click=(lambda _: self._open_wizard(1, default_stage="Saved")) if stage == "Saved" else None,
+            body: ft.Control = ft.Column(
+                spacing=0,
+                expand=True,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Container(
+                        content=ft.Text(
+                            EMPTY_HINTS[stage],
+                            size=12.5,
+                            color=TEXT_MUTED,
+                            text_align=ft.TextAlign.CENTER,
+                        ),
+                        bgcolor=SURFACE_SOFT,
+                        border=ft.Border.all(1, BORDER),
+                        border_radius=10,
+                        padding=ft.Padding.symmetric(horizontal=16, vertical=26),
+                        alignment=ft.Alignment(0, 0),
+                        on_click=(lambda _: self._open_wizard(1, default_stage="Saved")) if stage == "Saved" else None,
+                    ),
+                ],
             )
         else:
             body = ft.Column(
                 spacing=10,
                 scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 expand=True,
-                controls=[self._build_card(app) for app in items],
+                controls=[self._build_draggable_card(app) for app in items],
             )
 
-        return ft.Container(
-            expand=1,
-            bgcolor=BG_COLUMN,
-            border_radius=RADIUS_LG,
-            padding=14,
+        idle_border = (
+            ft.Border.only(left=ft.BorderSide(1, BORDER))
+            if stage != "Saved"
+            else ft.Border.all(1, "transparent")
+        )
+        is_hovered = self._hover_stage == stage
+        col_box = ft.Container(
+            expand=True,
+            bgcolor=PEACH_BG if is_hovered else None,
+            border=ft.Border.all(1.5, BRAND) if is_hovered else idle_border,
+            border_radius=0,
+            padding=ft.Padding.symmetric(horizontal=18, vertical=18),
             content=ft.Column(
                 spacing=12,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 expand=True,
                 controls=[col_header, body],
             ),
+        )
+
+        def _on_will_accept(e: ft.DragWillAcceptEvent, st: StageType = stage) -> None:
+            if self._hover_stage != st:
+                self._hover_stage = st
+                col_box.bgcolor = PEACH_BG
+                col_box.border = ft.Border.all(1.5, BRAND)
+                self.safe_update()
+
+        def _on_leave(e, st: StageType = stage) -> None:
+            if self._hover_stage == st:
+                self._hover_stage = None
+                col_box.bgcolor = None
+                col_box.border = idle_border
+                self.safe_update()
+
+        def _on_accept(e: ft.DragTargetEvent, st: StageType = stage) -> None:
+            self._hover_stage = None
+            app_id: Optional[str] = self._dragging_app_id
+            if not app_id:
+                try:
+                    src = self.page.get_control(e.src_id)
+                    app_id = getattr(src, "data", None)
+                except Exception:
+                    app_id = None
+            self._dragging_app_id = None
+            if app_id:
+                self._move_stage(app_id, st)
+            else:
+                col_box.bgcolor = None
+                col_box.border = idle_border
+                self.safe_update()
+
+        return ft.Container(
+            expand=1,
+            content=ft.DragTarget(
+                group="app_card",
+                on_will_accept=_on_will_accept,
+                on_leave=_on_leave,
+                on_accept=_on_accept,
+                content=col_box,
+            ),
+        )
+
+    def _build_draggable_card(self, app: ApplicationRecord) -> ft.Draggable:
+        card = self._build_card(app)
+        ghost = ft.Container(
+            opacity=0.35,
+            bgcolor=BG_CARD,
+            border=ft.Border.all(1, BORDER_STRONG),
+            border_radius=RADIUS_MD,
+            padding=14,
+            content=ft.Column(
+                spacing=2,
+                controls=[
+                    ft.Text(app.company or "Untitled Company", size=14, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                    ft.Text(app.role or "Role", size=12.5, color=TEXT_SECONDARY),
+                ],
+            ),
+        )
+        feedback = ft.Container(
+            width=220,
+            bgcolor=BG_CARD,
+            border=ft.Border.all(1.5, BRAND),
+            border_radius=10,
+            padding=14,
+            shadow=CARD_SHADOW,
+            content=ft.Column(
+                spacing=2,
+                tight=True,
+                controls=[
+                    ft.Text(
+                        app.company or "Untitled Company",
+                        size=14,
+                        weight=ft.FontWeight.W_600,
+                        color=TEXT_PRIMARY,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                    ft.Text(
+                        app.role or "Role",
+                        size=12.5,
+                        color=TEXT_SECONDARY,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    ),
+                ],
+            ),
+        )
+
+        def _on_start(_, aid: str = app.id) -> None:
+            self._dragging_app_id = aid
+
+        def _on_complete(_) -> None:
+            self._dragging_app_id = None
+            if self._hover_stage is not None:
+                self._hover_stage = None
+                self.refresh()
+                self.safe_update()
+
+        return ft.Draggable(
+            group="app_card",
+            data=app.id,
+            content=card,
+            content_when_dragging=ghost,
+            content_feedback=feedback,
+            on_drag_start=_on_start,
+            on_drag_complete=_on_complete,
         )
 
     def _build_card(self, app: ApplicationRecord) -> ft.Container:
@@ -331,64 +498,67 @@ class ApplicationsView:
         )
 
         selected = self.selected_app_id == app.id
-        badges: list[ft.Control] = []
-        if app.resume:
-            badges.append(pill_badge("Resume", bgcolor=BG_TINT, color=ACCENT_DARK, size=10.5))
-        if app.cover_letter:
-            badges.append(pill_badge("CL", bgcolor=SUCCESS_BG, color=SUCCESS, size=10.5))
-        if app.deadline_label():
-            badges.append(pill_badge(app.deadline_label(), bgcolor=BG_SUBTLE, color=TEXT_SECONDARY, size=10.5))
-
-        return ft.Container(
-            bgcolor=BG_CARD,
-            border=ft.Border.all(1.5 if selected else 1, ACCENT if selected else BORDER),
-            border_radius=RADIUS_MD,
-            padding=14,
-            shadow=CARD_SHADOW,
-            on_click=lambda _, aid=app.id: self._open_detail(aid),
-            content=ft.Column(
-                spacing=8,
+        card_controls: list[ft.Control] = [
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.START,
                 controls=[
-                    ft.Row(
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    ft.Column(
+                        spacing=2,
+                        expand=True,
                         controls=[
-                            ft.Column(
-                                spacing=2,
-                                expand=True,
-                                controls=[
-                                    ft.Text(
-                                        app.company or "Untitled Company",
-                                        size=14,
-                                        weight=ft.FontWeight.W_600,
-                                        color=TEXT_PRIMARY,
-                                        max_lines=1,
-                                        overflow=ft.TextOverflow.ELLIPSIS,
-                                    ),
-                                    ft.Text(
-                                        app.role or "Role",
-                                        size=12.5,
-                                        color=TEXT_SECONDARY,
-                                        max_lines=1,
-                                        overflow=ft.TextOverflow.ELLIPSIS,
-                                    ),
-                                ],
+                            ft.Text(
+                                app.company or "Untitled Company",
+                                size=14,
+                                weight=ft.FontWeight.W_600,
+                                color=TEXT_PRIMARY,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
                             ),
-                            ft.PopupMenuButton(
-                                icon=ft.Icons.MORE_HORIZ,
-                                icon_color=TEXT_MUTED,
-                                icon_size=18,
-                                items=menu_items,
+                            ft.Text(
+                                app.role or "Role",
+                                size=12.5,
+                                color=TEXT_SECONDARY,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
                             ),
                         ],
                     ),
-                    ft.Text(app.days_ago_label(), size=11.5, color=TEXT_MUTED),
-                    ft.Row(wrap=True, spacing=6, run_spacing=4, controls=badges) if badges else ft.Container(),
+                    ft.PopupMenuButton(
+                        icon=ft.Icons.MORE_HORIZ,
+                        icon_color=TEXT_MUTED,
+                        icon_size=18,
+                        items=menu_items,
+                    ),
                 ],
+            ),
+            ft.Text(app.days_ago_label(), size=11.5, color=TEXT_MUTED),
+        ]
+        deadline_lbl = app.deadline_label()
+        if deadline_lbl:
+            card_controls.append(
+                ft.Row(controls=[pill_badge(deadline_lbl, bgcolor=PEACH_BG, color=PEACH_FG, size=10.5)])
+            )
+
+        return ft.Container(
+            bgcolor=BG_CARD,
+            border=ft.Border.all(1.5 if selected else 1, BRAND if selected else BORDER),
+            border_radius=10,
+            padding=14,
+            on_click=lambda _, aid=app.id: self._open_detail(aid),
+            content=ft.Column(
+                spacing=8,
+                controls=card_controls,
             ),
         )
 
-    def _wrap_drawer(self, panel: ft.Control, on_dismiss) -> ft.Control:
+    def _wrap_drawer(
+        self,
+        panel: ft.Control,
+        on_dismiss,
+        bgcolor: str = BG_CARD,
+        padding: int = 26,
+    ) -> ft.Control:
         return ft.Row(
             expand=True,
             spacing=0,
@@ -400,9 +570,9 @@ class ApplicationsView:
                 ),
                 ft.Container(
                     width=480,
-                    bgcolor=BG_CARD,
+                    bgcolor=bgcolor,
                     border=ft.Border.only(left=ft.BorderSide(1, BORDER)),
-                    padding=26,
+                    padding=padding,
                     content=panel,
                 ),
             ],
@@ -437,38 +607,118 @@ class ApplicationsView:
         self._notify_shell()
         self.show_snack("Application deleted.", False)
 
-    # ---- Application Detail Drawer (Page 4) ----
+    # ---- Application Detail Drawer ----
 
-    def _build_detail_drawer(self, app: ApplicationRecord) -> ft.Control:
-        header_company = ft.Text(app.company or "Application", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY)
-        header_role = ft.Text(app.role or "Role", size=14, color=TEXT_MUTED)
+    def _deadline_countdown_text(self, deadline_str: str) -> Optional[str]:
+        text = (deadline_str or "").strip()
+        if not text:
+            return None
+        try:
+            due = datetime.strptime(text[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return f"Deadline: {text}"
+        delta = (due - date.today()).days
+        if delta > 1:
+            return f"{delta} days until the deadline"
+        if delta == 1:
+            return "1 day until the deadline"
+        if delta == 0:
+            return "Deadline is today"
+        days_past = abs(delta)
+        return f"Deadline passed {days_past} day{'s' if days_past != 1 else ''} ago"
 
-        stage_pills = ft.Row(
-            spacing=8,
-            controls=[
+    def _build_stage_stepper(self, app: ApplicationRecord) -> ft.Control:
+        step_accent = BRAND
+        line_inactive = "#DDD3C8"
+        circle_border = "#D5C9BC"
+        active_idx = STAGES.index(app.stage) if app.stage in STAGES else 0
+
+        circle_row_controls: list[ft.Control] = []
+        label_row_controls: list[ft.Control] = []
+
+        for i, stage in enumerate(STAGES):
+            done_or_active = i <= active_idx
+            is_current = i == active_idx
+
+            if i > 0:
+                seg_done = i <= active_idx
+                circle_row_controls.append(
+                    ft.Container(
+                        expand=1,
+                        height=1.5,
+                        bgcolor=step_accent if seg_done else line_inactive,
+                        margin=ft.Margin.symmetric(horizontal=6),
+                    )
+                )
+                label_row_controls.append(ft.Container(expand=1))
+
+            circle_row_controls.append(
                 ft.Container(
-                    expand=1,
-                    bgcolor=ACCENT if app.stage == s else BG_CARD,
-                    border=ft.Border.all(1, ACCENT if app.stage == s else BORDER),
-                    border_radius=RADIUS_SM,
-                    padding=ft.Padding.symmetric(vertical=9),
+                    width=28,
+                    height=28,
+                    border_radius=RADIUS_PILL,
+                    bgcolor=step_accent if done_or_active else BG_CARD,
+                    border=None if done_or_active else ft.Border.all(1.5, circle_border),
                     alignment=ft.Alignment(0, 0),
-                    on_click=lambda _, st=s: self._move_stage(app.id, st),
+                    tooltip=f"Move to {stage}",
+                    on_click=lambda _, st=stage: self._move_stage(app.id, st),
+                    content=ft.Icon(ft.Icons.CHECK, size=15, color="#FFFFFF") if done_or_active else None,
+                )
+            )
+
+            lbl_align = ft.Alignment(-1, 0) if i == 0 else (ft.Alignment(1, 0) if i == len(STAGES) - 1 else ft.Alignment(0, 0))
+            lbl_w = 56 if i in (0, len(STAGES) - 1) else 84
+            label_row_controls.append(
+                ft.Container(
+                    width=lbl_w,
+                    alignment=lbl_align,
+                    on_click=lambda _, st=stage: self._move_stage(app.id, st),
                     content=ft.Text(
-                        s,
-                        size=12.5,
-                        weight=ft.FontWeight.W_600,
-                        color="#FFFFFF" if app.stage == s else TEXT_SECONDARY,
+                        stage,
+                        size=12,
+                        weight=ft.FontWeight.BOLD if is_current else ft.FontWeight.W_500,
+                        color=TEXT_PRIMARY if is_current else TEXT_MUTED,
+                        max_lines=1,
                     ),
                 )
-                for s in STAGES
+            )
+
+        return ft.Column(
+            spacing=6,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[
+                ft.Row(spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=circle_row_controls),
+                ft.Row(spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=label_row_controls),
             ],
+        )
+
+    def _build_detail_drawer(self, app: ApplicationRecord) -> ft.Control:
+        step_accent = "#B85314"
+        step_accent_hover = "#9E450F"
+        field_bg = "#FBF8F3"
+        deadline_bg = "#FCECD9"
+        deadline_fg = "#9A4510"
+
+        header_company = ft.Text(
+            app.company or "Application",
+            size=24,
+            weight=ft.FontWeight.BOLD,
+            color=TEXT_PRIMARY,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        header_role = ft.Text(
+            app.role or "Role",
+            size=13.5,
+            color=TEXT_MUTED,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
         )
 
         def _update_field(attr: str, value: str) -> None:
             setattr(app, attr, value)
             if attr == "job_description":
-                app.parsed_job_desc = None  # invalidate cached parse when JD changes
+                app.parsed_job_desc = None
             self.state.store.update(app)
             if attr == "company":
                 header_company.value = value or "Application"
@@ -476,151 +726,406 @@ class ApplicationsView:
                 header_role.value = value or "Role"
 
         def _commit_refresh(_) -> None:
-            self.refresh()
-            self.safe_update()
+            self._notify_shell()
 
-        company_tf = styled_textfield(
-            value=app.company,
-            hint_text="Company",
+        def _card_input(value: str, hint: str, on_change, on_blur=None) -> ft.Container:
+            return ft.Container(
+                height=42,
+                bgcolor=field_bg,
+                border=ft.Border.all(1, BORDER),
+                border_radius=RADIUS_SM,
+                padding=ft.Padding.symmetric(horizontal=12),
+                alignment=ft.Alignment(-1, 0),
+                content=ft.TextField(
+                    value=value,
+                    hint_text=hint,
+                    dense=True,
+                    border=ft.InputBorder.NONE,
+                    filled=False,
+                    content_padding=0,
+                    color=TEXT_PRIMARY,
+                    hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+                    text_style=ft.TextStyle(color=TEXT_PRIMARY, size=13.5),
+                    on_change=on_change,
+                    on_blur=on_blur,
+                ),
+            )
+
+        company_tf = _card_input(
+            app.company,
+            "Company",
             on_change=lambda e: _update_field("company", e.control.value or ""),
             on_blur=_commit_refresh,
         )
-        role_tf = styled_textfield(
-            value=app.role,
-            hint_text="Role",
+        role_tf = _card_input(
+            app.role,
+            "Role",
             on_change=lambda e: _update_field("role", e.control.value or ""),
             on_blur=_commit_refresh,
         )
         date_tf = self._build_date_field(
             value=app.date_applied,
-            placeholder="Not applied yet",
+            placeholder="Not applied",
             help_text="Select date applied",
+            bgcolor=field_bg,
+            height=42,
             on_pick=lambda iso: (setattr(app, "date_applied", iso), self.state.store.update(app), self._notify_shell()),
         )
         deadline_tf = self._build_date_field(
             value=app.deadline,
-            placeholder="No deadline set",
+            placeholder="No deadline",
             help_text="Select application deadline",
+            bgcolor=field_bg,
+            height=42,
             on_pick=lambda iso: (setattr(app, "deadline", iso), self.state.store.update(app), self._notify_shell()),
         )
-        jd_tf = styled_textfield(
-            value=app.job_description,
-            hint_text="Paste the posting here",
-            multiline=True,
-            min_lines=3,
-            max_lines=6,
-            on_change=lambda e: _update_field("job_description", e.control.value or ""),
+
+        details_card_controls: list[ft.Control] = [
+            ft.Row(
+                spacing=12,
+                controls=[
+                    ft.Column(
+                        expand=1,
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Company", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            company_tf,
+                        ],
+                    ),
+                    ft.Column(
+                        expand=1,
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Role", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            role_tf,
+                        ],
+                    ),
+                ],
+            ),
+            ft.Row(
+                spacing=12,
+                controls=[
+                    ft.Column(
+                        expand=1,
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Date applied", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            date_tf,
+                        ],
+                    ),
+                    ft.Column(
+                        expand=1,
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Deadline", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            deadline_tf,
+                        ],
+                    ),
+                ],
+            ),
+        ]
+
+        countdown = self._deadline_countdown_text(app.deadline)
+        if countdown:
+            details_card_controls.append(
+                ft.Container(
+                    bgcolor=deadline_bg,
+                    border_radius=RADIUS_SM,
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=9),
+                    content=ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Icon(ft.Icons.SCHEDULE, size=15, color=deadline_fg),
+                            ft.Text(
+                                countdown,
+                                size=12.5,
+                                weight=ft.FontWeight.W_600,
+                                color=deadline_fg,
+                                expand=True,
+                            ),
+                        ],
+                    ),
+                )
+            )
+
+        details_section = ft.Column(
+            spacing=12,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=details_card_controls,
         )
-        notes_tf = styled_textfield(
-            value=app.notes,
-            hint_text="Recruiter, referrals, follow-up dates",
-            multiline=True,
-            min_lines=2,
-            max_lines=4,
-            on_change=lambda e: _update_field("notes", e.control.value or ""),
-        )
+
+        def _micro_label(text: str) -> ft.Text:
+            return ft.Text(
+                text.upper(),
+                size=11,
+                weight=ft.FontWeight.BOLD,
+                style=ft.TextStyle(color=TEXT_MUTED, letter_spacing=0.6),
+            )
 
         resume_ready = app.resume is not None
         cl_ready = app.cover_letter is not None
-        reqs = (app.parsed_job_desc or {}).get("requirements", [])
 
-        resume_card = self._build_doc_card(
-            app=app,
-            mode="resume",
-            badge_text="PDF",
-            title="Resume",
-            subtitle="Tailored for this role · Click to edit" if resume_ready else "Not created yet",
-            ready=resume_ready,
-        )
-        cl_card = self._build_doc_card(
-            app=app,
-            mode="cover_letter",
-            badge_text="CL",
-            title="Cover letter",
-            subtitle="Tailored for this role · Click to edit" if cl_ready else "Not created yet",
-            ready=cl_ready,
-        )
-
-        reqs_block: ft.Control = ft.Container()
-        if reqs:
-            reqs_block = ft.Container(
-                bgcolor=BG_COLUMN,
-                border_radius=RADIUS_SM,
-                padding=10,
-                content=ft.Column(
-                    spacing=4,
+        def _clean_doc_card(mode: Literal["resume", "cover_letter"], title: str, ready: bool, primary_gen: bool) -> ft.Container:
+            if ready:
+                trailing: ft.Control = ft.Row(
+                    spacing=6,
+                    tight=True,
                     controls=[
-                        ft.Text(f"Parsed requirements ({len(reqs)})", size=11.5, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                        ft.Text(" · ".join(str(r) for r in reqs[:6]), size=11.5, color=TEXT_MUTED, max_lines=3, overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.Container(
+                            border=ft.Border.all(1, BORDER),
+                            border_radius=RADIUS_SM,
+                            bgcolor=BG_CARD,
+                            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                            on_click=lambda _: self._export_doc(app, mode, "pdf"),
+                            content=ft.Text("PDF", size=12, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                        ),
+                        ft.Container(
+                            border=ft.Border.all(1, BORDER),
+                            border_radius=RADIUS_SM,
+                            bgcolor=BG_CARD,
+                            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                            on_click=lambda _: self._export_doc(app, mode, "docx"),
+                            content=ft.Text("DOCX", size=12, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                        ),
+                    ],
+                )
+            else:
+                trailing = ft.Button(
+                    content="Generate",
+                    disabled=bool(self.busy_message),
+                    on_click=lambda _: self._generate_and_open(app, mode),
+                    style=ft.ButtonStyle(
+                        bgcolor=step_accent if primary_gen else deadline_bg,
+                        color="#FFFFFF" if primary_gen else deadline_fg,
+                        shape=ft.RoundedRectangleBorder(radius=RADIUS_SM),
+                        padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+                        elevation=0,
+                    ),
+                )
+
+            return ft.Container(
+                bgcolor=field_bg,
+                border=ft.Border.all(1, BORDER),
+                border_radius=RADIUS_SM,
+                padding=ft.Padding.symmetric(horizontal=14, vertical=12),
+                on_click=(lambda _: self.on_open_builder(app, mode)) if ready else None,
+                content=ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Column(
+                            spacing=2,
+                            expand=True,
+                            controls=[
+                                ft.Text(title, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                                ft.Text(
+                                    "Tailored · Edit" if ready else "Not created yet",
+                                    size=12,
+                                    color=TEXT_MUTED,
+                                ),
+                            ],
+                        ),
+                        trailing,
                     ],
                 ),
             )
 
+        def _toggle_jd(_):
+            self._jd_expanded = not self._jd_expanded
+            self._notify_shell()
+
+        jd_box = ft.Container(
+            bgcolor=field_bg,
+            border=ft.Border.all(1, BORDER),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+            content=ft.TextField(
+                value=app.job_description,
+                hint_text="Paste the posting here...",
+                multiline=True,
+                dense=True,
+                min_lines=4,
+                max_lines=16 if self._jd_expanded else 4,
+                border=ft.InputBorder.NONE,
+                filled=False,
+                content_padding=0,
+                text_style=ft.TextStyle(color=TEXT_PRIMARY, size=13, height=1.45),
+                hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+                on_change=lambda e: _update_field("job_description", e.control.value or ""),
+            ),
+        )
+
+        notes_box = ft.Container(
+            bgcolor=field_bg,
+            border=ft.Border.all(1, BORDER),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+            content=ft.TextField(
+                value=app.notes,
+                hint_text="Contacts, referrals, interview prep...",
+                multiline=True,
+                dense=True,
+                min_lines=3,
+                max_lines=6,
+                border=ft.InputBorder.NONE,
+                filled=False,
+                content_padding=0,
+                text_style=ft.TextStyle(color=TEXT_PRIMARY, size=13, height=1.45),
+                hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+                on_change=lambda e: _update_field("notes", e.control.value or ""),
+            ),
+        )
+
+        header_company.size = 26
+        header = ft.Container(
+            padding=ft.Padding.only(left=28, right=24, top=24, bottom=18),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    ft.Column(spacing=4, expand=True, controls=[header_company, header_role]),
+                    ft.Row(
+                        spacing=4,
+                        tight=True,
+                        controls=[
+                            ft.Container(
+                                width=32,
+                                height=32,
+                                border_radius=RADIUS_SM,
+                                alignment=ft.Alignment(0, 0),
+                                tooltip="Delete application",
+                                on_click=lambda _: self._delete_app(app.id),
+                                content=ft.Icon(ft.Icons.DELETE_OUTLINE, size=18, color=TEXT_MUTED),
+                            ),
+                            ft.Container(
+                                width=32,
+                                height=32,
+                                border_radius=RADIUS_SM,
+                                alignment=ft.Alignment(0, 0),
+                                tooltip="Close",
+                                on_click=lambda _: self._close_drawers(),
+                                content=ft.Icon(ft.Icons.CLOSE, size=20, color=TEXT_SECONDARY),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        scroll_body = ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=28, vertical=18),
+            content=ft.Column(
+                expand=True,
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                spacing=18,
+                controls=[
+                    self._build_stage_stepper(app),
+                    details_section,
+                    ft.Column(
+                        spacing=8,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            _micro_label("Documents"),
+                            _clean_doc_card("resume", "Resume", resume_ready, True),
+                            _clean_doc_card("cover_letter", "Cover letter", cl_ready, False),
+                        ],
+                    ),
+                    ft.Column(
+                        spacing=8,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    _micro_label("Job description"),
+                                    ft.Container(
+                                        on_click=_toggle_jd,
+                                        content=ft.Text(
+                                            "Show less" if self._jd_expanded else "Show full",
+                                            size=12,
+                                            weight=ft.FontWeight.W_600,
+                                            color=deadline_fg,
+                                        ),
+                                    ),
+                                ],
+                            ),
+                            jd_box,
+                        ],
+                    ),
+                    ft.Column(
+                        spacing=8,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            _micro_label("Notes"),
+                            notes_box,
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        next_stage_map: dict[StageType, tuple[str, Optional[StageType]]] = {
+            "Saved": ("Mark as applied", "Applied"),
+            "Applied": ("Move to interviewing", "Interviewing"),
+            "Interviewing": ("Mark as offer", "Offer"),
+            "Offer": ("Offer received", None),
+        }
+        cta_label, next_stage = next_stage_map.get(app.stage, ("Mark as applied", "Applied"))
+
+        footer = ft.Container(
+            padding=ft.Padding.only(left=28, right=28, top=16, bottom=22),
+            content=ft.Column(
+                spacing=10,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Button(
+                        content=cta_label,
+                        height=48,
+                        disabled=(next_stage is None),
+                        on_click=(lambda _, ns=next_stage: self._move_stage(app.id, ns)) if next_stage else None,
+                        style=ft.ButtonStyle(
+                            bgcolor={
+                                ft.ControlState.DEFAULT: step_accent,
+                                ft.ControlState.HOVERED: step_accent_hover,
+                                ft.ControlState.DISABLED: SUCCESS_BG,
+                            },
+                            color={
+                                ft.ControlState.DEFAULT: "#FFFFFF",
+                                ft.ControlState.DISABLED: SUCCESS,
+                            },
+                            text_style=ft.TextStyle(size=14.5, weight=ft.FontWeight.W_600),
+                            shape=ft.RoundedRectangleBorder(radius=RADIUS_MD),
+                            elevation=0,
+                        ),
+                    ),
+                    ft.Container(
+                        alignment=ft.Alignment(0, 0),
+                        padding=ft.Padding.symmetric(vertical=4),
+                        on_click=lambda _: self._close_drawers(),
+                        content=ft.Text("Close", size=13, weight=ft.FontWeight.W_500, color=TEXT_SECONDARY),
+                    ),
+                ],
+            ),
+        )
+
         return ft.Column(
             expand=True,
-            scroll=ft.ScrollMode.AUTO,
+            spacing=0,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            spacing=14,
             controls=[
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                    controls=[
-                        ft.Column(spacing=2, expand=True, controls=[header_company, header_role]),
-                        outline_button("Close", on_click=lambda _: self._close_drawers()),
-                    ],
-                ),
-                ft.Text("Stage", size=12.5, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                stage_pills,
-                ft.Row(
-                    spacing=12,
-                    controls=[
-                        ft.Column(expand=1, spacing=4, controls=[ft.Text("Company", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY), company_tf]),
-                        ft.Column(expand=1, spacing=4, controls=[ft.Text("Role", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY), role_tf]),
-                    ],
-                ),
-                ft.Row(
-                    spacing=12,
-                    controls=[
-                        ft.Column(expand=1, spacing=4, controls=[ft.Text("Date applied", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY), date_tf]),
-                        ft.Column(expand=1, spacing=4, controls=[ft.Text("Deadline", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY), deadline_tf]),
-                    ],
-                ),
-                ft.Text("Documents", size=12.5, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                ft.Row(
-                    spacing=10,
-                    controls=[
-                        primary_button(
-                            "Generate resume",
-                            expand=True,
-                            disabled=bool(self.busy_message),
-                            on_click=lambda _: self._generate_and_open(app, "resume"),
-                        ),
-                        soft_button(
-                            "Generate cover letter",
-                            expand=True,
-                            disabled=bool(self.busy_message),
-                            on_click=lambda _: self._generate_and_open(app, "cover_letter"),
-                        ),
-                    ],
-                ),
-                resume_card,
-                cl_card,
-                reqs_block,
-                ft.Text("Job description", size=12.5, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                jd_tf,
-                ft.Text("Notes", size=12.5, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                notes_tf,
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.END,
-                    controls=[
-                        ft.TextButton(
-                            "Delete application",
-                            style=ft.ButtonStyle(color=DANGER),
-                            on_click=lambda _: self._delete_app(app.id),
-                        )
-                    ],
-                ),
+                header,
+                ft.Divider(height=1, color=BORDER),
+                scroll_body,
+                ft.Divider(height=1, color=BORDER),
+                footer,
             ],
         )
 
@@ -668,50 +1173,42 @@ class ApplicationsView:
         placeholder: str,
         help_text: str,
         on_pick: Callable[[str], None],
+        bgcolor: str = BG_CARD,
+        height: int = 44,
     ) -> ft.Container:
         formatted = self._format_picker_date(value)
         has_val = bool(formatted)
         return ft.Container(
-            bgcolor=BG_CARD,
+            height=height,
+            bgcolor=bgcolor,
             border=ft.Border.all(1, BORDER),
             border_radius=RADIUS_SM,
-            padding=ft.Padding.symmetric(horizontal=12, vertical=9),
+            padding=ft.Padding.symmetric(horizontal=12),
             on_click=lambda _: self._open_date_picker(value, help_text, on_pick),
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
-                    ft.Row(
-                        spacing=8,
+                    ft.Text(
+                        formatted if has_val else placeholder,
+                        size=13.5,
+                        color=TEXT_PRIMARY if has_val else TEXT_MUTED,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
                         expand=True,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            ft.Icon(
-                                ft.Icons.CALENDAR_TODAY_OUTLINED,
-                                size=16,
-                                color=ACCENT_DARK if has_val else TEXT_MUTED,
-                            ),
-                            ft.Text(
-                                formatted if has_val else placeholder,
-                                size=13.5,
-                                color=TEXT_PRIMARY if has_val else TEXT_MUTED,
-                                max_lines=1,
-                                overflow=ft.TextOverflow.ELLIPSIS,
-                            ),
-                        ],
                     ),
                     ft.IconButton(
                         icon=ft.Icons.CLOSE,
-                        icon_size=15,
+                        icon_size=14,
                         icon_color=TEXT_MUTED,
                         tooltip="Clear date",
                         padding=0,
-                        width=22,
-                        height=22,
+                        width=20,
+                        height=20,
                         on_click=lambda _: on_pick(""),
                     )
                     if has_val
-                    else ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, size=18, color=TEXT_MUTED),
+                    else ft.Icon(ft.Icons.CALENDAR_TODAY_OUTLINED, size=15, color=TEXT_MUTED),
                 ],
             ),
         )
@@ -724,11 +1221,29 @@ class ApplicationsView:
         title: str,
         subtitle: str,
         ready: bool,
+        primary_generate: bool = True,
     ) -> ft.Container:
+        if ready:
+            trailing: ft.Control = ft.Row(
+                spacing=6,
+                tight=True,
+                controls=[
+                    soft_button("PDF", on_click=lambda _: self._export_doc(app, mode, "pdf")),
+                    outline_button("DOCX", on_click=lambda _: self._export_doc(app, mode, "docx")),
+                ],
+            )
+        else:
+            btn_fn = primary_button if primary_generate else soft_button
+            trailing = btn_fn(
+                "Generate",
+                disabled=bool(self.busy_message),
+                on_click=lambda _: self._generate_and_open(app, mode),
+            )
+
         return ft.Container(
             border=ft.Border.all(1, BORDER),
             border_radius=RADIUS_MD,
-            padding=12,
+            padding=ft.Padding.symmetric(horizontal=14, vertical=12),
             bgcolor=BG_CARD,
             on_click=(lambda _: self.on_open_builder(app, mode)) if ready else None,
             content=ft.Row(
@@ -762,15 +1277,7 @@ class ApplicationsView:
                             ),
                         ],
                     ),
-                    ft.Row(
-                        spacing=6,
-                        controls=[
-                            soft_button("PDF", on_click=lambda _: self._export_doc(app, mode, "pdf")),
-                            outline_button("DOCX", on_click=lambda _: self._export_doc(app, mode, "docx")),
-                        ],
-                    )
-                    if ready
-                    else ft.Container(),
+                    trailing,
                 ],
             ),
         )
@@ -823,58 +1330,107 @@ class ApplicationsView:
         self._notify_shell()
 
     def _build_wizard_step1(self) -> ft.Control:
-        jd_field = styled_textfield(
-            value=self.wiz_jd,
-            hint_text="Paste the job posting here...",
-            multiline=True,
-            min_lines=12,
-            max_lines=16,
-            border_color=ACCENT,
-            focused_border_color=ACCENT,
-            on_change=lambda e: setattr(self, "wiz_jd", e.control.value or ""),
+        step_accent = "#B85314"
+        step_accent_hover = "#9E450F"
+
+        header = ft.Container(
+            padding=ft.Padding.only(left=28, right=24, top=24, bottom=18),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    ft.Column(
+                        spacing=4,
+                        expand=True,
+                        controls=[
+                            ft.Text("Step 1 of 2", size=12.5, color=TEXT_SECONDARY),
+                            ft.Text("Add a job posting", size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                            ft.Text(
+                                "We'll read the company, role and deadline for you.",
+                                size=13.5,
+                                color=TEXT_SECONDARY,
+                            ),
+                        ],
+                    ),
+                    ft.Container(
+                        width=32,
+                        height=32,
+                        border_radius=RADIUS_SM,
+                        alignment=ft.Alignment(0, 0),
+                        tooltip="Close",
+                        on_click=lambda _: self._close_drawers(),
+                        content=ft.Icon(ft.Icons.CLOSE, size=20, color=TEXT_SECONDARY),
+                    ),
+                ],
+            ),
+        )
+
+        jd_area = ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=28, vertical=18),
+            content=ft.TextField(
+                value=self.wiz_jd,
+                hint_text="Paste the job posting here...",
+                multiline=True,
+                expand=True,
+                border=ft.InputBorder.NONE,
+                filled=False,
+                content_padding=0,
+                text_vertical_align=ft.VerticalAlignment.START,
+                text_style=ft.TextStyle(color=TEXT_PRIMARY, size=14.5, height=1.5),
+                hint_style=ft.TextStyle(color=TEXT_MUTED, size=14.5),
+                on_change=lambda e: setattr(self, "wiz_jd", e.control.value or ""),
+            ),
+        )
+
+        footer = ft.Container(
+            padding=ft.Padding.only(left=28, right=28, top=18, bottom=22),
+            content=ft.Column(
+                spacing=12,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Button(
+                        content="Continue",
+                        height=48,
+                        disabled=bool(self.busy_message),
+                        on_click=lambda _: self._wizard_parse_and_next(),
+                        style=ft.ButtonStyle(
+                            bgcolor={
+                                ft.ControlState.DEFAULT: step_accent,
+                                ft.ControlState.HOVERED: step_accent_hover,
+                                ft.ControlState.DISABLED: BORDER_STRONG,
+                            },
+                            color="#FFFFFF",
+                            text_style=ft.TextStyle(size=14.5, weight=ft.FontWeight.W_600),
+                            shape=ft.RoundedRectangleBorder(radius=RADIUS_MD),
+                            elevation=0,
+                        ),
+                    ),
+                    ft.Container(
+                        alignment=ft.Alignment(0, 0),
+                        padding=ft.Padding.symmetric(vertical=4),
+                        on_click=lambda _: self._wizard_manual(),
+                        content=ft.Text(
+                            "Enter details manually",
+                            size=13,
+                            weight=ft.FontWeight.W_500,
+                            color=TEXT_SECONDARY,
+                        ),
+                    ),
+                ],
+            ),
         )
 
         return ft.Column(
             expand=True,
+            spacing=0,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            spacing=14,
             controls=[
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                    controls=[
-                        ft.Column(
-                            spacing=2,
-                            controls=[
-                                ft.Text("Step 1 of 2", size=12, color=TEXT_MUTED),
-                                ft.Text("New application", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                            ],
-                        ),
-                        outline_button("Close", on_click=lambda _: self._close_drawers()),
-                    ],
-                ),
-                ft.Text("Paste the job description", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
-                jd_field,
-                ft.Text(
-                    "That's all we need. We'll read the company, role and deadline from it, so you don't have to type them.",
-                    size=12.5,
-                    color=TEXT_MUTED,
-                ),
-                ft.Row(
-                    spacing=12,
-                    controls=[
-                        primary_button(
-                            "Continue",
-                            disabled=bool(self.busy_message),
-                            on_click=lambda _: self._wizard_parse_and_next(),
-                        ),
-                        ft.TextButton(
-                            "Enter details manually",
-                            style=ft.ButtonStyle(color=ACCENT_DARK),
-                            on_click=lambda _: self._wizard_manual(),
-                        ),
-                    ],
-                ),
+                header,
+                ft.Divider(height=1, color=BORDER),
+                jd_area,
+                ft.Divider(height=1, color=BORDER),
+                footer,
             ],
         )
 
@@ -910,13 +1466,17 @@ class ApplicationsView:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _build_wizard_step2(self) -> ft.Control:
+        step_accent = "#B85314"
+        step_accent_hover = "#9E450F"
+        field_bg = "#FBF8F3"
+
         stage_pills = ft.Row(
             spacing=8,
             controls=[
                 ft.Container(
                     expand=1,
-                    bgcolor=ACCENT if self.wiz_stage == s else BG_CARD,
-                    border=ft.Border.all(1, ACCENT if self.wiz_stage == s else BORDER),
+                    bgcolor=step_accent if self.wiz_stage == s else BG_CARD,
+                    border=ft.Border.all(1, step_accent if self.wiz_stage == s else BORDER),
                     border_radius=RADIUS_SM,
                     padding=ft.Padding.symmetric(vertical=9),
                     alignment=ft.Alignment(0, 0),
@@ -932,109 +1492,203 @@ class ApplicationsView:
             ],
         )
 
-        badge_text = "Filled in from your posting (AI)" if self.wiz_used_ai else "Filled in from your posting"
+        header = ft.Container(
+            padding=ft.Padding.only(left=28, right=24, top=24, bottom=18),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    ft.Column(
+                        spacing=4,
+                        expand=True,
+                        controls=[
+                            ft.Text("Step 2 of 2", size=12.5, color=TEXT_SECONDARY),
+                            ft.Text("Check the details", size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                        ],
+                    ),
+                    ft.Container(
+                        width=32,
+                        height=32,
+                        border_radius=RADIUS_SM,
+                        alignment=ft.Alignment(0, 0),
+                        tooltip="Close",
+                        on_click=lambda _: self._close_drawers(),
+                        content=ft.Icon(ft.Icons.CLOSE, size=20, color=TEXT_SECONDARY),
+                    ),
+                ],
+            ),
+        )
+
+        scroll_body = ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=28, vertical=18),
+            content=ft.Column(
+                expand=True,
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                spacing=16,
+                controls=[
+                    ft.Row(
+                        spacing=12,
+                        controls=[
+                            ft.Column(
+                                expand=1,
+                                spacing=5,
+                                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                                controls=[
+                                    ft.Text("Company", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                                    ft.TextField(
+                                        value=self.wiz_company,
+                                        hint_text="e.g. Chase",
+                                        dense=True,
+                                        height=42,
+                                        bgcolor=field_bg,
+                                        color=TEXT_PRIMARY,
+                                        border_color=BORDER,
+                                        focused_border_color=ACCENT,
+                                        border_radius=RADIUS_SM,
+                                        content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                                        on_change=lambda e: setattr(self, "wiz_company", e.control.value or ""),
+                                    ),
+                                ],
+                            ),
+                            ft.Column(
+                                expand=1,
+                                spacing=5,
+                                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                                controls=[
+                                    ft.Text("Role", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                                    ft.TextField(
+                                        value=self.wiz_role,
+                                        hint_text="e.g. Data Scientist",
+                                        dense=True,
+                                        height=42,
+                                        bgcolor=field_bg,
+                                        color=TEXT_PRIMARY,
+                                        border_color=BORDER,
+                                        focused_border_color=ACCENT,
+                                        border_radius=RADIUS_SM,
+                                        content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                                        on_change=lambda e: setattr(self, "wiz_role", e.control.value or ""),
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Column(
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Deadline", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            self._build_date_field(
+                                value=self.wiz_deadline,
+                                placeholder="Add a deadline",
+                                help_text="Select application deadline",
+                                bgcolor=field_bg,
+                                height=42,
+                                on_pick=lambda iso: (setattr(self, "wiz_deadline", iso), self._notify_shell()),
+                            ),
+                            ft.Text(
+                                "We couldn't find a deadline in the posting. Add one and we'll remind you before it passes."
+                                if not self.wiz_deadline
+                                else "Deadline saved.",
+                                size=11.5,
+                                color=TEXT_MUTED,
+                            ),
+                        ],
+                    ),
+                    ft.Column(
+                        spacing=6,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Stage", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            stage_pills,
+                        ],
+                    ),
+                    ft.Column(
+                        spacing=5,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.Text("Job description", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
+                            ft.Container(
+                                bgcolor=field_bg,
+                                border=ft.Border.all(1, BORDER),
+                                border_radius=RADIUS_SM,
+                                padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                                content=ft.TextField(
+                                    value=self.wiz_jd,
+                                    hint_text="Paste the job posting here...",
+                                    multiline=True,
+                                    dense=True,
+                                    min_lines=4,
+                                    max_lines=7,
+                                    border=ft.InputBorder.NONE,
+                                    filled=False,
+                                    content_padding=0,
+                                    text_style=ft.TextStyle(color=TEXT_PRIMARY, size=13, height=1.45),
+                                    hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+                                    on_change=lambda e: setattr(self, "wiz_jd", e.control.value or ""),
+                                ),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        footer = ft.Container(
+            padding=ft.Padding.only(left=28, right=28, top=16, bottom=22),
+            content=ft.Column(
+                spacing=10,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Button(
+                        content="Save and build resume",
+                        height=48,
+                        disabled=bool(self.busy_message),
+                        on_click=lambda _: self._save_wizard(build_resume=True),
+                        style=ft.ButtonStyle(
+                            bgcolor={
+                                ft.ControlState.DEFAULT: step_accent,
+                                ft.ControlState.HOVERED: step_accent_hover,
+                                ft.ControlState.DISABLED: BORDER_STRONG,
+                            },
+                            color="#FFFFFF",
+                            text_style=ft.TextStyle(size=14.5, weight=ft.FontWeight.W_600),
+                            shape=ft.RoundedRectangleBorder(radius=RADIUS_MD),
+                            elevation=0,
+                        ),
+                    ),
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        spacing=20,
+                        controls=[
+                            ft.Container(
+                                padding=ft.Padding.symmetric(vertical=4, horizontal=8),
+                                on_click=(lambda _: self._save_wizard(build_resume=False)) if not self.busy_message else None,
+                                content=ft.Text("Save for later", size=13, weight=ft.FontWeight.W_500, color=TEXT_SECONDARY),
+                            ),
+                            ft.Container(
+                                padding=ft.Padding.symmetric(vertical=4, horizontal=8),
+                                on_click=lambda _: self._back_to_step1(),
+                                content=ft.Text("Back", size=13, weight=ft.FontWeight.W_500, color=TEXT_MUTED),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
 
         return ft.Column(
             expand=True,
-            scroll=ft.ScrollMode.AUTO,
+            spacing=0,
             horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            spacing=14,
             controls=[
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    vertical_alignment=ft.CrossAxisAlignment.START,
-                    controls=[
-                        ft.Column(
-                            spacing=2,
-                            controls=[
-                                ft.Text("Step 2 of 2", size=12, color=TEXT_MUTED),
-                                ft.Text("Check the details", size=22, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                            ],
-                        ),
-                        outline_button("Close", on_click=lambda _: self._close_drawers()),
-                    ],
-                ),
-                ft.Row(controls=[pill_badge(badge_text)]) if self.wiz_parsed_from_posting else ft.Container(),
-                ft.Row(
-                    spacing=12,
-                    controls=[
-                        ft.Column(
-                            expand=1,
-                            spacing=4,
-                            controls=[
-                                ft.Text("Company", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                                styled_textfield(
-                                    value=self.wiz_company,
-                                    hint_text="e.g. Chase",
-                                    on_change=lambda e: setattr(self, "wiz_company", e.control.value or ""),
-                                ),
-                            ],
-                        ),
-                        ft.Column(
-                            expand=1,
-                            spacing=4,
-                            controls=[
-                                ft.Text("Role", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                                styled_textfield(
-                                    value=self.wiz_role,
-                                    hint_text="e.g. Data Scientist",
-                                    on_change=lambda e: setattr(self, "wiz_role", e.control.value or ""),
-                                ),
-                            ],
-                        ),
-                    ],
-                ),
-                ft.Column(
-                    spacing=4,
-                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                    controls=[
-                        ft.Text("Deadline", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                        self._build_date_field(
-                            value=self.wiz_deadline,
-                            placeholder="Add a deadline",
-                            help_text="Select application deadline",
-                            on_pick=lambda iso: (setattr(self, "wiz_deadline", iso), self._notify_shell()),
-                        ),
-                        ft.Text(
-                            "We couldn't find a deadline in the posting. Add one and we'll remind you before it passes."
-                            if not self.wiz_deadline
-                            else "Deadline saved.",
-                            size=11.5,
-                            color=TEXT_MUTED,
-                        ),
-                    ],
-                ),
-                ft.Text("Stage", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                stage_pills,
-                ft.Text("Job description", size=12, weight=ft.FontWeight.W_600, color=TEXT_SECONDARY),
-                styled_textfield(
-                    value=self.wiz_jd,
-                    multiline=True,
-                    min_lines=4,
-                    max_lines=6,
-                    on_change=lambda e: setattr(self, "wiz_jd", e.control.value or ""),
-                ),
-                ft.Row(
-                    spacing=10,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    controls=[
-                        primary_button(
-                            "Save and build resume",
-                            disabled=bool(self.busy_message),
-                            on_click=lambda _: self._save_wizard(build_resume=True),
-                        ),
-                        soft_button(
-                            "Save for later",
-                            disabled=bool(self.busy_message),
-                            on_click=lambda _: self._save_wizard(build_resume=False),
-                        ),
-                        ft.TextButton(
-                            "Back",
-                            style=ft.ButtonStyle(color=ACCENT_DARK),
-                            on_click=lambda _: self._back_to_step1(),
-                        ),
-                    ],
-                ),
+                header,
+                ft.Divider(height=1, color=BORDER),
+                scroll_body,
+                ft.Divider(height=1, color=BORDER),
+                footer,
             ],
         )
 

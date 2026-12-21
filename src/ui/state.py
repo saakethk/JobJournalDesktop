@@ -186,9 +186,14 @@ class ApplicationRecord:
             return ref
 
     def deadline_label(self) -> Optional[str]:
-        if not self.deadline.strip():
+        text = self.deadline.strip()
+        if not text:
             return None
-        return f"Due {self.deadline.strip()}"
+        try:
+            formatted = datetime.strptime(text[:10], "%Y-%m-%d").strftime("%b %d, %Y")
+            return f"Due {formatted}"
+        except ValueError:
+            return f"Due {text}"
 
 
 class ApplicationStore:
@@ -241,10 +246,45 @@ class ApplicationStore:
         self.save()
 
 
+def format_display_link(url: str) -> str:
+    """Shortens a URL into a crisp single-line label (no scheme, www, or trailing slash)."""
+    clean = str(url or "").strip()
+    if clean.lower().startswith("mailto:"):
+        return clean[7:].strip()
+    clean = re.sub(r"^https?://", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"^www\.", "", clean, flags=re.IGNORECASE)
+    return clean.rstrip("/")
+
+
+def normalize_cover_letter_paras(paras: list[str], sender_name: str = "") -> list[str]:
+    """Ensures salutation and sign-off are cleanly separated from body paragraphs."""
+    out: list[str] = []
+    for raw in paras:
+        text = str(raw or "").strip()
+        if not text:
+            continue
+        # Separate inline salutation like "Dear Hiring Manager, I am writing..."
+        m = re.match(r"^(Dear\s+[^,\n]{1,60},)\s+(.+)$", text, flags=re.DOTALL)
+        if m and not out:
+            out.append(m.group(1).strip())
+            out.append(m.group(2).strip())
+        else:
+            out.append(text)
+
+    if sender_name.strip() and out:
+        tail = out[-1].lower()
+        has_signoff = any(
+            kw in tail for kw in ("sincerely", "best regards", "warm regards", "regards,", "respectfully", "best,")
+        )
+        if not has_signoff:
+            out.append(f"Sincerely,\n{sender_name.strip()}")
+    return out
+
+
 def _render_resume_html(resume: Resume) -> str:
     links_html = " &nbsp;|&nbsp; ".join(
-        f'<a href="{html.escape(str(v))}" style="color:#5C5249;text-decoration:none;">{html.escape(str(k))}</a>'
-        for k, v in resume.header.links.items()
+        f'<a href="{html.escape(str(v))}" style="color:#5C5249;text-decoration:none;">{html.escape(format_display_link(str(v)))}</a>'
+        for _, v in resume.header.links.items()
         if v
     )
     parts = [
@@ -293,8 +333,8 @@ def _render_resume_html(resume: Resume) -> str:
 
 def _render_cover_letter_html(cl: CoverLetter) -> str:
     links_html = " &nbsp;|&nbsp; ".join(
-        f'<a href="{html.escape(str(v))}" style="color:#5C5249;text-decoration:none;">{html.escape(str(k))}</a>'
-        for k, v in cl.header.links.items()
+        f'<a href="{html.escape(str(v))}" style="color:#5C5249;text-decoration:none;">{html.escape(format_display_link(str(v)))}</a>'
+        for _, v in cl.header.links.items()
         if v
     )
     parts = [
@@ -302,7 +342,7 @@ def _render_cover_letter_html(cl: CoverLetter) -> str:
         f'<p class="links">{links_html}</p>',
         f'<p class="cl-date">{html.escape(datetime.now().strftime("%B %d, %Y"))}</p>',
     ]
-    for p in cl.paras:
+    for p in normalize_cover_letter_paras(list(cl.paras), cl.header.name):
         text = str(p).strip()
         if text:
             parts.append(f'<p class="cl-para">{html.escape(text).replace(chr(10), "<br/>")}</p>')
@@ -314,8 +354,8 @@ def _write_html_pdf(body_html: str, out_path: Path, margin: float = 36) -> Path:
 
     css = """
     body { font-family: Helvetica, Arial, sans-serif; color: #211A14; font-size: 9.2pt; line-height: 1.32; }
-    h1 { font-size: 18pt; margin: 0 0 2pt 0; color: #211A14; }
-    .links { font-size: 8.5pt; color: #5C5249; margin: 0 0 8pt 0; border-bottom: 1.5pt solid #FF8A00; padding-bottom: 5pt; }
+    h1 { font-size: 18pt; margin: 0 0 2pt 0; color: #211A14; text-align: center; }
+    .links { font-size: 8.5pt; color: #5C5249; margin: 0 0 8pt 0; border-bottom: 1.5pt solid #FF8A00; padding-bottom: 5pt; text-align: center; }
     h2 { font-size: 10.5pt; color: #211A14; margin: 9pt 0 3pt 0; border-bottom: 1.2pt solid #FF8A00; padding-bottom: 2pt; }
     .item-head { margin: 4pt 0 1.5pt 0; font-size: 9.2pt; }
     .date { color: #786D64; font-size: 8.3pt; }
