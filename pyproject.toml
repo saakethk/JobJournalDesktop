@@ -21,6 +21,14 @@ product = "Job Journal"
 company = "Job Journal"
 copyright = "Copyright (c) 2026 Job Journal"
 
+[tool.flet.macos.entitlement]
+"com.apple.security.app-sandbox" = false
+"com.apple.security.cs.allow-jit" = true
+"com.apple.security.cs.allow-unsigned-executable-memory" = true
+"com.apple.security.network.client" = true
+"com.apple.security.network.server" = true
+"com.apple.security.files.user-selected.read-write" = true
+
 [tool.flet.app]
 path = "."
 exclude = [

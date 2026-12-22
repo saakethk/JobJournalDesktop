@@ -81,7 +81,8 @@ jobs:
         run: |
           APP_PATH=$(find build/macos -maxdepth 2 -name "*.app" | head -n 1)
           test -n "$APP_PATH"
-          codesign --force --deep --sign - "$APP_PATH"
+          codesign --force --deep --preserve-metadata=entitlements --sign - "$APP_PATH"
+          codesign -d --entitlements - "$APP_PATH" || true
           STAGE_DIR=$(mktemp -d)
           cp -R "$APP_PATH" "$STAGE_DIR/"
           ln -s /Applications "$STAGE_DIR/Applications"
