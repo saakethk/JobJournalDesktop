@@ -51,6 +51,9 @@ class JobJournalAPI:
         self._is_default_dir = not saved_dir
 
         self.memory = MemoryStore(root_dir=exp_dir, auth_checkpoint_path=self.auth_path)
+        if not exp_dir.exists() or not any((exp_dir / name).exists() for name in MemoryStore.RESERVED_FILES):
+            if not self._is_default_dir or str(exp_dir) != str(Path("experiences").resolve()):
+                self.memory.init_experiences()
         self.applications = ApplicationStore(apps_path)
         self.llm = LLMClient(self.settings_store)
         self.ranker = LLMRanker(self.llm)

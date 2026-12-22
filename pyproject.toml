@@ -1,0 +1,39 @@
+[project]
+name = "job-journal"
+version = "0.1.0"
+description = "Desktop app for managing career experiences, job applications, and tailored resumes/cover letters."
+requires-python = ">=3.11"
+dependencies = [
+    "flet==1.1.4",
+    "pydantic>=2.10",
+    "requests>=2.32",
+    "python-docx>=1.1",
+    "PyMuPDF>=1.25",
+    "openai>=1.60",
+    "langchain-core>=0.3",
+    "langchain-openai>=0.3",
+    "python-dotenv>=1.0",
+]
+
+[tool.flet]
+org = "com.jobjournal"
+product = "Job Journal"
+company = "Job Journal"
+copyright = "Copyright (c) 2026 Job Journal"
+
+[tool.flet.app]
+path = "."
+exclude = [
+    "experiences",
+    "data",
+    "output",
+    "auth.json",
+    ".env",
+    ".git",
+    ".github",
+    "venv",
+    "build",
+    "dist",
+    "*.dmg",
+    "__pycache__",
+]

@@ -9,13 +9,16 @@ from pathlib import Path
 import tempfile
 from typing import Any
 
+from .paths import default_paths
+
 logger = logging.getLogger(__name__)
 
-DEFAULT_EXPERIENCES_DIR = Path("experiences")
-DEFAULT_SETTINGS_PATH = Path("data/settings.json")
-DEFAULT_APPS_PATH = Path("data/applications.json")
-DEFAULT_AUTH_PATH = Path("auth.json")
-DEFAULT_OUTPUT_DIR = Path("output")
+_DEFAULTS = default_paths()
+DEFAULT_EXPERIENCES_DIR = _DEFAULTS["experiences_dir"]
+DEFAULT_SETTINGS_PATH = _DEFAULTS["settings_path"]
+DEFAULT_APPS_PATH = _DEFAULTS["apps_path"]
+DEFAULT_AUTH_PATH = _DEFAULTS["auth_path"]
+DEFAULT_OUTPUT_DIR = _DEFAULTS["output_dir"]
 
 
 def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:

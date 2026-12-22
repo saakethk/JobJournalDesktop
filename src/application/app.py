@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import sys
 from typing import Callable, Literal, Optional
 
 import flet as ft
@@ -27,7 +28,14 @@ from .views.settings import SettingsView
 logger = logging.getLogger(__name__)
 
 TabKey = Literal["applications", "experiences", "profile", "settings"]
-ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
+def _resolve_assets_dir() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        return Path(meipass) / "assets"
+    return Path(__file__).resolve().parents[2] / "assets"
+
+
+ASSETS_DIR = _resolve_assets_dir()
 
 
 class JobJournalApp:
