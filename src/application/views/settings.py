@@ -1,0 +1,498 @@
+"""Minimalist Settings view for Experiences Folder, AI Pipeline, and GitHub Sync."""
+
+from __future__ import annotations
+
+import threading
+from typing import Callable, Optional
+
+import flet as ft
+
+from ...backend import DeviceCodeRes, JobJournalAPI
+from ..ui.components import (
+    bare_input,
+    compact_box,
+    kv_row,
+    micro_label,
+    outline_button,
+    soft_action_button,
+)
+from ..ui.tokens import (
+    BG_CARD,
+    BORDER,
+    BRAND,
+    DANGER_TEXT,
+    PEACH_BG,
+    RADIUS_SM,
+    SUCCESS,
+    SURFACE_SOFT,
+    TEXT_MUTED,
+    TEXT_PRIMARY,
+    TEXT_SECONDARY,
+)
+
+
+class SettingsView:
+    """Dedicated minimal Settings view for Experiences Folder, OpenAI-compatible AI, and GitHub Sync."""
+
+    def __init__(
+        self,
+        page: ft.Page,
+        state: JobJournalAPI,
+        show_snack: Callable[..., None],
+        safe_update: Callable[[], None],
+        on_state_changed: Optional[Callable[[], None]] = None,
+        on_choose_dir: Optional[Callable[[], None]] = None,
+        on_reset_dir: Optional[Callable[[], None]] = None,
+    ):
+        self.page = page
+        self.state = state
+        self.show_snack = show_snack
+        self.safe_update = safe_update
+        self.on_state_changed = on_state_changed
+        self.on_choose_dir = on_choose_dir
+        self.on_reset_dir = on_reset_dir
+
+        self._ai_testing: bool = False
+        self._ai_test_status: str = ""
+        self._ai_test_ok: Optional[bool] = None
+        self._status_label = ft.Text("", size=12, color=TEXT_MUTED)
+
+        self.github_repo: str = "job-journal-experiences"
+        self.github_owner: str = ""
+        self.github_status: str = ""
+        self.github_busy: bool = False
+        self.device_code: Optional[DeviceCodeRes] = None
+
+        self.root = ft.Container(expand=True, bgcolor=BG_CARD)
+        self.refresh()
+
+    def build(self) -> ft.Control:
+        self.refresh()
+        return self.root
+
+    def _notify(self) -> None:
+        if self.on_state_changed:
+            self.on_state_changed()
+
+    def _test_ai_endpoint(self) -> None:
+        if self._ai_testing:
+            return
+        self._ai_testing = True
+        self._ai_test_status = "Connecting..."
+        self._ai_test_ok = None
+        self.refresh()
+        self.safe_update()
+
+        def _worker() -> None:
+            ok, msg = self.state.connect_ai_endpoint()
+            self._ai_testing = False
+            self._ai_test_ok = ok
+            self._ai_test_status = msg
+            self.show_snack(msg, not ok)
+            self.refresh()
+            self.safe_update()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _build_folder_section(self) -> ft.Control:
+        _, display_path = self.state.get_experiences_dir_display()
+        actions: list[ft.Control] = []
+        if self.on_reset_dir and not self.state.is_default_experiences_dir():
+            actions.append(outline_button("Reset", on_click=lambda _: self.on_reset_dir()))
+        if self.on_choose_dir:
+            actions.append(
+                soft_action_button("Change", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=lambda _: self.on_choose_dir())
+            )
+        return ft.Container(
+            padding=ft.Padding.only(top=22, bottom=20),
+            content=ft.Column(
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    micro_label("Experiences Folder"),
+                    ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Icon(ft.Icons.FOLDER_OUTLINED, size=16, color=TEXT_MUTED),
+                            ft.Text(
+                                display_path,
+                                size=13,
+                                color=TEXT_PRIMARY,
+                                selectable=True,
+                                expand=True,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                            *actions,
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+    def _build_ai_section(self) -> ft.Control:
+        ai_cfg = self.state.get_ai_settings()
+        url_draft = [ai_cfg["base_url"]]
+        model_draft = [ai_cfg["model_name"]]
+        key_draft = [ai_cfg["api_key"]]
+
+        def _persist_ai() -> None:
+            self.state.save_ai_settings(url_draft[0], model_draft[0], key_draft[0])
+            self._status_label.value = "Saved"
+            self._notify()
+
+        key_hint = (
+            "Optional for local endpoints"
+            if self.state.is_local_endpoint(ai_cfg["base_url"])
+            else "Enter your API key"
+        )
+        status_color = (
+            SUCCESS if self._ai_test_ok is True else (DANGER_TEXT if self._ai_test_ok is False else TEXT_MUTED)
+        )
+
+        return ft.Container(
+            padding=ft.Padding.symmetric(vertical=22),
+            content=ft.Column(
+                spacing=6,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    micro_label("AI Pipeline"),
+                    ft.Text("Connect any OpenAI-compatible API endpoint.", size=12.5, color=TEXT_MUTED),
+                    ft.Container(height=4),
+                    kv_row(
+                        "Base URL",
+                        bare_input(
+                            url_draft[0],
+                            hint_text="https://api.openai.com/v1",
+                            on_change=lambda e: url_draft.__setitem__(0, e.control.value or ""),
+                            on_blur=lambda _: _persist_ai(),
+                            on_submit=lambda _: _persist_ai(),
+                        ),
+                        label_width=110,
+                        height=46,
+                    ),
+                    kv_row(
+                        "Model",
+                        bare_input(
+                            model_draft[0],
+                            hint_text="e.g. gpt-4o-mini, llama3.2",
+                            on_change=lambda e: model_draft.__setitem__(0, e.control.value or ""),
+                            on_blur=lambda _: _persist_ai(),
+                            on_submit=lambda _: _persist_ai(),
+                        ),
+                        label_width=110,
+                        height=46,
+                    ),
+                    kv_row(
+                        "API Key",
+                        bare_input(
+                            key_draft[0],
+                            hint_text=key_hint,
+                            password=True,
+                            can_reveal_password=True,
+                            on_change=lambda e: key_draft.__setitem__(0, e.control.value or ""),
+                            on_blur=lambda _: _persist_ai(),
+                            on_submit=lambda _: _persist_ai(),
+                        ),
+                        label_width=110,
+                        height=46,
+                        show_border=False,
+                    ),
+                    ft.Container(
+                        padding=ft.Padding.only(top=8),
+                        content=ft.Row(
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[
+                                ft.Row(
+                                    spacing=8,
+                                    expand=True,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.ProgressRing(width=13, height=13, stroke_width=2, color=BRAND)
+                                        if self._ai_testing
+                                        else ft.Container(),
+                                        ft.Text(
+                                            self._ai_test_status,
+                                            size=12,
+                                            color=status_color,
+                                            expand=True,
+                                            max_lines=2,
+                                            overflow=ft.TextOverflow.ELLIPSIS,
+                                        ),
+                                    ],
+                                ),
+                                soft_action_button(
+                                    "Connecting..." if self._ai_testing else "Connect",
+                                    disabled=self._ai_testing or not self.state.has_api_key(),
+                                    on_click=lambda _: (_persist_ai(), self._test_ai_endpoint()),
+                                ),
+                            ],
+                        ),
+                    ),
+                ],
+            ),
+        )
+
+    def _build_github_section(self) -> ft.Control:
+        meta_data = self.state.get_memory_meta()
+        gh_connected, _ = self.state.get_github_auth_state()
+        items: list[ft.Control] = [micro_label("GitHub Sync")]
+
+        if not gh_connected:
+            items.append(
+                ft.Text("Sign in to push or pull your experiences repository.", size=12.5, color=TEXT_MUTED)
+            )
+            if self.device_code is not None:
+                items.append(
+                    ft.Container(
+                        bgcolor=PEACH_BG,
+                        border=ft.Border.all(1, BRAND),
+                        border_radius=RADIUS_SM,
+                        padding=12,
+                        margin=ft.Margin.only(top=4, bottom=4),
+                        content=ft.Column(
+                            spacing=4,
+                            controls=[
+                                ft.Text("Enter this code on GitHub:", size=12, color=TEXT_SECONDARY),
+                                ft.Text(
+                                    self.device_code.user_code,
+                                    size=20,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=TEXT_PRIMARY,
+                                    selectable=True,
+                                ),
+                                ft.Text(self.device_code.verification_uri, size=12, color=BRAND, selectable=True),
+                            ],
+                        ),
+                    )
+                )
+            items.append(
+                ft.Container(
+                    padding=ft.Padding.only(top=8),
+                    content=ft.Row(
+                        controls=[
+                            ft.Button(
+                                height=38,
+                                disabled=self.github_busy or not self.state.has_github_client_id(),
+                                on_click=lambda _: self._start_github_auth(),
+                                content=ft.Row(
+                                    tight=True,
+                                    spacing=8,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    controls=[
+                                        ft.Icon(ft.Icons.LOGIN, size=16, color=TEXT_PRIMARY),
+                                        ft.Text(
+                                            "Sign in with GitHub",
+                                            size=13,
+                                            weight=ft.FontWeight.W_600,
+                                            color=TEXT_PRIMARY,
+                                        ),
+                                    ],
+                                ),
+                                style=ft.ButtonStyle(
+                                    bgcolor={
+                                        ft.ControlState.DEFAULT: SURFACE_SOFT,
+                                        ft.ControlState.HOVERED: "#F3ECE2",
+                                    },
+                                    side=ft.BorderSide(1, BORDER),
+                                    shape=ft.RoundedRectangleBorder(radius=RADIUS_SM),
+                                    padding=ft.Padding.symmetric(horizontal=16),
+                                    elevation=0,
+                                ),
+                            ),
+                        ]
+                    ),
+                )
+            )
+        else:
+            last_upd = str(meta_data.get("date_updated", ""))[:19] or "Never"
+            items.extend([
+                ft.Text(
+                    f"Last updated {last_upd} · {'Remote attached' if meta_data.get('attached_remote') else 'Local only'}",
+                    size=12.5,
+                    color=TEXT_MUTED,
+                ),
+                ft.Container(height=4),
+                ft.Row(
+                    spacing=10,
+                    controls=[
+                        compact_box(
+                            self.github_owner,
+                            hint_text="Owner (optional)",
+                            expand=1,
+                            height=36,
+                            on_change=lambda e: setattr(self, "github_owner", e.control.value or ""),
+                        ),
+                        compact_box(
+                            self.github_repo,
+                            hint_text="Repository name",
+                            expand=1,
+                            height=36,
+                            on_change=lambda e: setattr(self, "github_repo", e.control.value or ""),
+                        ),
+                    ],
+                ),
+                ft.Container(
+                    padding=ft.Padding.only(top=8),
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.END,
+                        spacing=8,
+                        controls=[
+                            soft_action_button(
+                                "Push",
+                                icon=ft.Icons.CLOUD_UPLOAD_OUTLINED,
+                                disabled=self.github_busy,
+                                on_click=lambda _: self._sync_github(push=True),
+                            ),
+                            soft_action_button(
+                                "Pull",
+                                icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
+                                disabled=self.github_busy,
+                                on_click=lambda _: self._sync_github(push=False),
+                            ),
+                        ],
+                    ),
+                ),
+            ])
+
+        if self.github_status:
+            items.append(
+                ft.Container(
+                    padding=ft.Padding.only(top=6),
+                    content=ft.Row(
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.ProgressRing(width=14, height=14, stroke_width=2, color=BRAND)
+                            if self.github_busy
+                            else ft.Container(),
+                            ft.Text(self.github_status, size=12, color=TEXT_SECONDARY, expand=True),
+                        ],
+                    ),
+                )
+            )
+
+        return ft.Container(
+            padding=ft.Padding.symmetric(vertical=22),
+            content=ft.Column(spacing=6, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=items),
+        )
+
+    def refresh(self) -> None:
+        header = ft.Container(
+            bgcolor=BG_CARD,
+            padding=ft.Padding.symmetric(horizontal=22, vertical=20),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text("Settings", size=26, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+                    self._status_label,
+                ],
+            ),
+        )
+
+        body = ft.Column(
+            spacing=0,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[
+                self._build_folder_section(),
+                ft.Divider(height=1, color=BORDER),
+                self._build_ai_section(),
+                ft.Divider(height=1, color=BORDER),
+                self._build_github_section(),
+                ft.Container(height=28),
+            ],
+        )
+
+        self.root.content = ft.Container(
+            expand=True,
+            bgcolor=BG_CARD,
+            content=ft.Column(
+                expand=True,
+                spacing=0,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    header,
+                    ft.Divider(height=1, color=BORDER),
+                    ft.Container(
+                        expand=True,
+                        padding=ft.Padding.symmetric(horizontal=36, vertical=10),
+                        content=ft.Column(
+                            expand=True,
+                            scroll=ft.ScrollMode.AUTO,
+                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                            controls=[ft.Container(width=640, content=body)],
+                        ),
+                    ),
+                ],
+            ),
+        )
+
+    def _start_github_auth(self) -> None:
+        self.github_busy = True
+        self.github_status = "Starting GitHub device authorization..."
+        self.device_code = None
+        self.refresh()
+        self.safe_update()
+
+        def _worker() -> None:
+            try:
+                for event in self.state.authenticate_github():
+                    if isinstance(event, DeviceCodeRes):
+                        self.device_code = event
+                        self.github_status = "Waiting for you to authorize in your browser..."
+                    else:
+                        self.github_status = str(event)
+                    self.refresh()
+                    self.safe_update()
+                self.device_code = None
+                self.github_busy = False
+                self.github_status = "GitHub connected."
+                self.show_snack("GitHub authentication complete.", False)
+            except Exception as exc:
+                self.device_code = None
+                self.github_busy = False
+                self.github_status = f"Auth failed: {exc}"
+                self.show_snack(self.github_status, True)
+            self.refresh()
+            self.safe_update()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _sync_github(self, push: bool) -> None:
+        repo = self.github_repo.strip()
+        owner = self.github_owner.strip() or None
+        if not repo:
+            self.show_snack("Enter a GitHub repository name.", True)
+            return
+        self.github_busy = True
+        self.github_status = "Pushing experiences to GitHub..." if push else "Pulling experiences from GitHub..."
+        self.refresh()
+        self.safe_update()
+
+        def _worker() -> None:
+            try:
+                if push:
+                    res = self.state.push_to_github(repo=repo, owner=owner)
+                    if res.up_to_date:
+                        self.github_status = f"{res.owner}/{res.repo} ({res.branch}) is already up to date."
+                    else:
+                        self.github_status = (
+                            f"Synced to {res.owner}/{res.repo} ({res.branch}): "
+                            f"{len(res.updated_files)} updated, {len(res.deleted_files)} deleted."
+                        )
+                else:
+                    self.state.pull_from_github(repo=repo, owner=owner)
+                    self.github_status = f"Pulled {len(self.state.list_experiences())} experiences from {repo}."
+                    self._notify()
+                self.show_snack(self.github_status, False)
+            except Exception as exc:
+                self.github_status = f"GitHub sync failed: {exc}"
+                self.show_snack(self.github_status, True)
+            self.github_busy = False
+            self.refresh()
+            self.safe_update()
+
+        threading.Thread(target=_worker, daemon=True).start()

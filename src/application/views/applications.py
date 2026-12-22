@@ -14,27 +14,32 @@ from ..theme import (
     ACCENT_DARK,
     BG_CANVAS,
     BG_CARD,
-    BG_COLUMN,
     BG_SUBTLE,
     BG_TINT,
     BORDER,
     BORDER_STRONG,
+    BRAND,
+    BRAND_HOVER,
     CARD_SHADOW,
-    DANGER,
+    PEACH_BG,
+    PEACH_FG,
     RADIUS_LG,
     RADIUS_MD,
     RADIUS_PILL,
     RADIUS_SM,
     SUCCESS,
     SUCCESS_BG,
+    SURFACE_SOFT,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    SearchBar,
+    format_picker_date,
+    open_date_picker,
     outline_button,
     pill_badge,
     primary_button,
     soft_button,
-    styled_textfield,
 )
 
 EMPTY_HINTS: dict[StageType, str] = {
@@ -43,12 +48,6 @@ EMPTY_HINTS: dict[StageType, str] = {
     "Interviewing": "Move a card here when\nyou get an interview.",
     "Offer": "Offers land here. Fingers\ncrossed.",
 }
-
-BRAND = "#B85314"
-BRAND_HOVER = "#9E450F"
-SURFACE_SOFT = "#FBF8F3"
-PEACH_BG = "#FCECD9"
-PEACH_FG = "#9A4510"
 
 
 class ApplicationsView:
@@ -71,45 +70,10 @@ class ApplicationsView:
         self.on_state_changed = on_state_changed
 
         self.search_query: str = ""
-        self._search_field = ft.TextField(
-            value="",
-            hint_text="Search company or role",
-            expand=True,
-            dense=True,
-            border=ft.InputBorder.NONE,
-            filled=False,
-            content_padding=0,
-            color=TEXT_PRIMARY,
-            text_size=13.5,
-            hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
-            on_change=self._on_search_change,
-        )
-        self._search_clear_btn = ft.Container(
-            width=24,
-            height=24,
-            border_radius=RADIUS_SM,
-            alignment=ft.Alignment(0, 0),
-            visible=False,
-            on_click=lambda _: self._clear_search(),
-            content=ft.Icon(ft.Icons.CLOSE, size=15, color=TEXT_MUTED),
-        )
-        self._search_box = ft.Container(
-            width=260,
-            height=40,
-            bgcolor=SURFACE_SOFT,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_SM,
-            padding=ft.Padding.only(left=12, right=6),
-            content=ft.Row(
-                spacing=8,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Icon(ft.Icons.SEARCH, size=17, color=TEXT_MUTED),
-                    self._search_field,
-                    self._search_clear_btn,
-                ],
-            ),
-        )
+        self._search_bar = SearchBar("Search company or role", on_change=self._apply_search_query)
+        self._search_field = self._search_bar.field
+        self._search_clear_btn = self._search_bar.clear_btn
+        self._search_box = self._search_bar.control
         self._board_container = ft.Container(expand=True, padding=0)
         self.selected_app_id: Optional[str] = None
         self.wizard_step: Optional[int] = None
@@ -148,7 +112,7 @@ class ApplicationsView:
         self._notify_shell()
 
     def _build_columns_row(self) -> ft.Row:
-        apps = self.state.store.applications
+        apps = self.state.list_applications()
         q = self.search_query.strip().lower()
         filtered = [
             a for a in apps
@@ -162,8 +126,7 @@ class ApplicationsView:
         )
 
     def refresh(self) -> None:
-        self._search_field.value = self.search_query
-        self._search_clear_btn.visible = bool(self.search_query)
+        self._search_bar.sync(self.search_query)
 
         new_btn = ft.Button(
             content="+ New application",
@@ -221,7 +184,7 @@ class ApplicationsView:
         """Returns full-window overlays (drawers and progress modal) to render above the sidebar."""
         layers: list[ft.Control] = []
         if self.selected_app_id is not None:
-            app = self.state.store.get(self.selected_app_id)
+            app = self.state.get_application(self.selected_app_id)
             if app is not None:
                 layers.append(
                     self._wrap_drawer(
@@ -268,18 +231,18 @@ class ApplicationsView:
             ),
         )
 
-    def _on_search_change(self, e: ft.ControlEvent) -> None:
-        self.search_query = e.control.value or ""
-        self._search_clear_btn.visible = bool(self.search_query)
+    def _apply_search_query(self, val: str) -> None:
+        self.search_query = val
         self._board_container.content = self._build_columns_row()
         self.safe_update()
 
+    def _on_search_change(self, e: ft.ControlEvent) -> None:
+        val = e.control.value or ""
+        self._search_bar.sync(val)
+        self._apply_search_query(val)
+
     def _clear_search(self) -> None:
-        self.search_query = ""
-        self._search_field.value = ""
-        self._search_clear_btn.visible = False
-        self._board_container.content = self._build_columns_row()
-        self.safe_update()
+        self._search_bar.clear()
 
     def _build_column(self, stage: StageType, items: list[ApplicationRecord]) -> ft.Control:
         col_header_left = ft.Row(
@@ -595,23 +558,21 @@ class ApplicationsView:
         self._notify_shell()
 
     def _move_stage(self, app_id: str, stage: StageType) -> None:
-        app = self.state.store.get(app_id)
+        app = self.state.get_application(app_id)
         if not app:
             return
         app.stage = stage
         if stage == "Applied" and not app.date_applied:
             app.date_applied = date.today().isoformat()
-        self.state.store.update(app)
+        self.state.update_application(app)
         self._notify_shell()
 
     def _delete_app(self, app_id: str) -> None:
-        self.state.store.delete(app_id)
+        self.state.delete_application(app_id)
         if self.selected_app_id == app_id:
             self.selected_app_id = None
         self._notify_shell()
         self.show_snack("Application deleted.", False)
-
-    # ---- Application Detail Drawer ----
 
     def _deadline_countdown_text(self, deadline_str: str) -> Optional[str]:
         text = (deadline_str or "").strip()
@@ -723,7 +684,7 @@ class ApplicationsView:
             setattr(app, attr, value)
             if attr == "job_description":
                 app.parsed_job_desc = None
-            self.state.store.update(app)
+            self.state.update_application(app)
             if attr == "company":
                 header_company.value = value or "Application"
             elif attr == "role":
@@ -773,7 +734,7 @@ class ApplicationsView:
             help_text="Select date applied",
             bgcolor=field_bg,
             height=42,
-            on_pick=lambda iso: (setattr(app, "date_applied", iso), self.state.store.update(app), self._notify_shell()),
+            on_pick=lambda iso: (setattr(app, "date_applied", iso), self.state.update_application(app), self._notify_shell()),
         )
         deadline_tf = self._build_date_field(
             value=app.deadline,
@@ -781,7 +742,7 @@ class ApplicationsView:
             help_text="Select application deadline",
             bgcolor=field_bg,
             height=42,
-            on_pick=lambda iso: (setattr(app, "deadline", iso), self.state.store.update(app), self._notify_shell()),
+            on_pick=lambda iso: (setattr(app, "deadline", iso), self.state.update_application(app), self._notify_shell()),
         )
 
         details_card_controls: list[ft.Control] = [
@@ -1134,13 +1095,7 @@ class ApplicationsView:
         )
 
     def _format_picker_date(self, val: str) -> str:
-        text = (val or "").strip()
-        if not text:
-            return ""
-        try:
-            return datetime.strptime(text[:10], "%Y-%m-%d").strftime("%b %d, %Y")
-        except ValueError:
-            return text
+        return format_picker_date(val)
 
     def _open_date_picker(
         self,
@@ -1148,28 +1103,7 @@ class ApplicationsView:
         help_text: str,
         on_pick: Callable[[str], None],
     ) -> None:
-        initial: date = date.today()
-        if current_value.strip():
-            try:
-                initial = datetime.strptime(current_value.strip()[:10], "%Y-%m-%d").date()
-            except ValueError:
-                pass
-
-        def _handle_change(e: ft.ControlEvent) -> None:
-            picked = e.control.value
-            if picked is None:
-                return
-            iso = picked.strftime("%Y-%m-%d") if hasattr(picked, "strftime") else str(picked)[:10]
-            on_pick(iso)
-
-        picker = ft.DatePicker(
-            value=initial,
-            first_date=date(2020, 1, 1),
-            last_date=date(2035, 12, 31),
-            help_text=help_text,
-            on_change=_handle_change,
-        )
-        self.page.show_dialog(picker)
+        open_date_picker(self.page, current_value, help_text, on_pick, first_date=date(2020, 1, 1))
 
     def _build_date_field(
         self,
@@ -1292,9 +1226,9 @@ class ApplicationsView:
         def _worker():
             try:
                 if mode == "resume":
-                    _, msg, _ = self.state.generate_resume_for_app(app, on_progress=self._set_progress)
+                    _, msg, _ = self.state.generate_resume(app, on_progress=self._set_progress)
                 else:
-                    _, msg, _ = self.state.generate_cover_letter_for_app(app, on_progress=self._set_progress)
+                    _, msg, _ = self.state.generate_cover_letter(app, on_progress=self._set_progress)
                 self.busy_message = None
                 self.on_open_builder(app, mode)
                 self.show_snack(msg, False)
@@ -1317,8 +1251,6 @@ class ApplicationsView:
             )
         except Exception as exc:
             self.show_snack(f"Export failed: {exc}", True)
-
-    # ---- New Application Wizard (Pages 5 & 6) ----
 
     def _open_wizard(self, step: int, default_stage: StageType = "Saved") -> None:
         self.selected_app_id = None
@@ -1719,7 +1651,7 @@ class ApplicationsView:
             job_description=self.wiz_jd.strip(),
             parsed_job_desc=self.wiz_parsed_desc,
         )
-        self.state.store.add(record)
+        self.state.create_application(record)
 
         if not build_resume:
             self.wizard_step = None

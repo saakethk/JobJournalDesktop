@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import Optional
 from collections.abc import Generator
 import requests
-import os
 from datetime import datetime, timedelta
 import time
 from contextlib import contextmanager
@@ -27,6 +26,7 @@ class Github:
     _OAUTH_HEADERS = {"Accept": "application/json"}
     _TIMEOUT = 15
     _REFRESH_OFFSET_SECS = 3600
+    CLIENT_ID = "Iv23liM3b41xLmZXxsZg"
 
     _RETRY_AUTH_ERRORS = {
         AuthStatus.EXPIRED: "Authorization token expired. Restart authentication process.",
@@ -40,7 +40,7 @@ class Github:
     }
 
     def __init__(self, path: str = "auth.json"):
-        self.client_id = self._load_client_id()
+        self.client_id = self.CLIENT_ID
         self.path = Path(path)
         self.file: Optional[AuthFile] = None
 
@@ -165,12 +165,6 @@ class Github:
             )
 
     # Private helpers: credentials & OAuth
-
-    @staticmethod
-    def _load_client_id() -> str:
-        if (client_id := os.getenv("GITHUB_CLIENT_ID")):
-            return client_id
-        raise InternalGithubError("Github client id not found in environment.")
 
     def _load_auth_file(self) -> AuthFile:
         try:

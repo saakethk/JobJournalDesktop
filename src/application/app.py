@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Callable, Literal, Optional
 
 import flet as ft
 
-from .state import ApplicationRecord, AppState
-from .theme import (
+from ..backend import ApplicationRecord, JobJournalAPI, create_api
+from .ui.tokens import (
     ACCENT,
     BG_CANVAS,
     BG_SIDEBAR,
     BORDER,
     DANGER,
     RADIUS_SM,
-    TEXT_MUTED,
     TEXT_PRIMARY,
 )
 from .views.applications import ApplicationsView
@@ -23,11 +23,15 @@ from .views.experiences import ExperiencesView
 from .views.profile import ProfileView
 from .views.settings import SettingsView
 
+logger = logging.getLogger(__name__)
+
+TabKey = Literal["applications", "experiences", "profile", "settings"]
+
 
 class JobJournalApp:
-    """Top-level controller managing sidebar navigation, status, and Document Builder."""
+    """Top-level controller managing sidebar navigation, native file pickers, and overlays."""
 
-    def __init__(self, page: ft.Page):
+    def __init__(self, page: ft.Page, backend: Optional[JobJournalAPI] = None):
         self.page = page
         self.page.title = "Job Journal"
         self.page.bgcolor = BG_CANVAS
@@ -37,22 +41,12 @@ class JobJournalApp:
         self.page.window.min_width = 980
         self.page.window.min_height = 660
 
-        self.state = AppState()
-        self.active_tab: Literal["applications", "experiences", "profile", "settings"] = "applications"
+        self.state: JobJournalAPI = backend if backend is not None else create_api()
+        self.active_tab: TabKey = "applications"
         self.builder_view: Optional[DocumentBuilderView] = None
-        self._folder_picker: Optional[ft.FilePicker] = None
-        self._image_picker: Optional[ft.FilePicker] = None
-        try:
-            self._folder_picker = ft.FilePicker()
-            self._image_picker = ft.FilePicker()
-            if hasattr(self.page, "services"):
-                if self._folder_picker not in self.page.services:
-                    self.page.services.append(self._folder_picker)
-                if self._image_picker not in self.page.services:
-                    self.page.services.append(self._image_picker)
-        except Exception:
-            self._folder_picker = None
-            self._image_picker = None
+
+        self._folder_picker = self._register_file_picker()
+        self._image_picker = self._register_file_picker()
 
         self.applications_view = ApplicationsView(
             page=self.page,
@@ -76,8 +70,6 @@ class JobJournalApp:
             show_snack=self.show_snack,
             safe_update=self.safe_update,
             on_state_changed=self.refresh_sidebar_status,
-            on_choose_dir=self.choose_experiences_dir,
-            on_reset_dir=self.reset_experiences_dir,
         )
         self.settings_view = SettingsView(
             page=self.page,
@@ -85,17 +77,29 @@ class JobJournalApp:
             show_snack=self.show_snack,
             safe_update=self.safe_update,
             on_state_changed=self.refresh_sidebar_status,
+            on_choose_dir=self.choose_experiences_dir,
+            on_reset_dir=self.reset_experiences_dir,
         )
 
         self.root = ft.Container(expand=True, bgcolor=BG_CANVAS)
         self.page.add(self.root)
         self.render()
 
+    def _register_file_picker(self) -> Optional[ft.FilePicker]:
+        try:
+            picker = ft.FilePicker()
+            if hasattr(self.page, "services") and picker not in self.page.services:
+                self.page.services.append(picker)
+            return picker
+        except Exception as exc:
+            logger.debug("FilePicker registration unavailable: %s", exc)
+            return None
+
     def safe_update(self) -> None:
         try:
             self.page.update()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("page.update skipped: %s", exc)
 
     def show_snack(
         self,
@@ -143,6 +147,7 @@ class JobJournalApp:
             if paths:
                 self.experiences_view.add_images_from_paths(paths)
         except Exception as exc:
+            logger.warning("Image picker failed: %s", exc)
             self.show_snack(f"Could not open image picker: {exc}", True)
 
     def choose_experiences_dir(self) -> None:
@@ -155,31 +160,32 @@ class JobJournalApp:
         if self._folder_picker is None:
             return
         try:
-            initial = str(self.state.experiences_dir) if self.state.experiences_dir.exists() else None
+            exp_dir = self.state.get_experiences_dir()
+            initial = str(exp_dir) if exp_dir.exists() else None
             selected = await self._folder_picker.get_directory_path(
                 dialog_title="Choose experiences folder",
                 initial_directory=initial,
             )
-            if not selected:
-                return
-            self.apply_experiences_dir(selected)
+            if selected:
+                self.apply_experiences_dir(selected)
         except Exception as exc:
+            logger.warning("Folder picker failed: %s", exc)
             self.show_snack(f"Could not open folder picker: {exc}", True)
+
+    def _reload_memory_views(self) -> None:
+        self.experiences_view.on_memory_dir_changed()
+        self.profile_view.refresh()
+        self.settings_view.refresh()
+        self.render()
+        self.safe_update()
 
     def apply_experiences_dir(self, new_dir: str) -> None:
         try:
             count, created = self.state.set_experiences_dir(new_dir, persist=True, init_if_missing=True)
-            short_name, _ = self.state.experiences_dir_display()
-            self.experiences_view.on_memory_dir_changed()
-            self.profile_view.refresh()
-            self.settings_view.refresh()
-            self.render()
-            self.safe_update()
+            short_name, _ = self.state.get_experiences_dir_display()
+            self._reload_memory_views()
             if created and count == 0:
-                self.show_snack(
-                    f"Initialized empty experiences folder '{short_name}'.",
-                    False,
-                )
+                self.show_snack(f"Initialized empty experiences folder '{short_name}'.", False)
             elif created:
                 self.show_snack(
                     f"Loaded {count} experience{'s' if count != 1 else ''} from '{short_name}' (added missing setup files).",
@@ -196,11 +202,7 @@ class JobJournalApp:
     def reset_experiences_dir(self) -> None:
         try:
             count = self.state.reset_experiences_dir(persist=True)
-            self.experiences_view.on_memory_dir_changed()
-            self.profile_view.refresh()
-            self.settings_view.refresh()
-            self.render()
-            self.safe_update()
+            self._reload_memory_views()
             self.show_snack(
                 f"Reset to default folder ({count} experience{'s' if count != 1 else ''}).",
                 False,
@@ -227,7 +229,7 @@ class JobJournalApp:
         self.render()
         self.safe_update()
 
-    def _switch_tab(self, tab: Literal["applications", "experiences", "profile", "settings"]) -> None:
+    def _switch_tab(self, tab: TabKey) -> None:
         self.active_tab = tab
         self.builder_view = None
         self.render()
@@ -256,7 +258,7 @@ class JobJournalApp:
             ],
         )
 
-        def _nav_item(label: str, icon: str, key: Literal["applications", "experiences", "profile", "settings"]) -> ft.Container:
+        def _nav_item(label: str, icon: str, key: TabKey) -> ft.Container:
             active = self.active_tab == key
             return ft.Container(
                 bgcolor=ACCENT if active else "transparent",
@@ -327,10 +329,7 @@ class JobJournalApp:
             spacing=0,
             controls=[self._build_sidebar(), content],
         )
-        if overlays:
-            self.root.content = ft.Stack(expand=True, controls=[main_row, *overlays])
-        else:
-            self.root.content = main_row
+        self.root.content = ft.Stack(expand=True, controls=[main_row, *overlays]) if overlays else main_row
 
 
 def main(page: ft.Page) -> None:

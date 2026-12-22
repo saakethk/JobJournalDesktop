@@ -326,9 +326,8 @@ def commit_block_text(block: DocBlock, raw_text: str) -> None:
     while preserving previously existing links, bold, and italic spans."""
     block.text = raw_text
     block.dirty = True
-    # First re-inject previously preserved inline spans where still bare
+    # Re-inject preserved inline spans before re-parsing new Markdown syntax.
     merged_md = _restore_inline_md(block)
-    # Then extract clean plain text + updated inline metadata (so newly typed **bold**, *italic*, [a](b) render cleanly)
     plain, links, bolds, italics = _extract_plain_and_meta(merged_md)
     block.text = plain
     block.raw_md = merged_md

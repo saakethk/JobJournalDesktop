@@ -22,13 +22,10 @@ from ..theme import (
     BG_CANVAS,
     BG_CARD,
     BG_CHAT_BOT,
-    BG_SUBTLE,
     BG_TINT,
     BORDER,
     CARD_SHADOW,
-    DANGER,
     PAPER_SHADOW,
-    RADIUS_LG,
     RADIUS_MD,
     RADIUS_PILL,
     RADIUS_SM,
@@ -68,11 +65,9 @@ class DocumentBuilderView:
         self.busy_message: Optional[str] = None
         self._dirty_snapshot_taken: bool = False
 
-        # Normalize cover letter salutation & sign-off once on load if present
         if self.app.cover_letter:
             self._normalize_cl_in_place()
 
-        # Refresh any legacy greeting mentioning removed "toggle Edit" button
         changed_hist = False
         for msg in self.app.chat_history:
             txt = msg.get("text", "")
@@ -83,7 +78,7 @@ class DocumentBuilderView:
                 )
                 changed_hist = True
         if changed_hist:
-            self.state.store.update(self.app)
+            self.state.update_application(self.app)
 
         if not self.app.chat_history:
             doc_name = "resume" if initial_mode == "resume" else "cover letter"
@@ -97,7 +92,7 @@ class DocumentBuilderView:
                     ),
                 }
             ]
-            self.state.store.update(self.app)
+            self.state.update_application(self.app)
 
         self.root = ft.Container(expand=True, bgcolor=BG_CANVAS)
         self.refresh()
@@ -114,7 +109,7 @@ class DocumentBuilderView:
         cleaned = normalize_cover_letter_paras(raw_paras, name)
         if cleaned != raw_paras:
             self.app.cover_letter["paras"] = cleaned
-            self.state.store.update(self.app)
+            self.state.update_application(self.app)
 
     def _snapshot(self) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
         return copy.deepcopy(self.app.resume), copy.deepcopy(self.app.cover_letter)
@@ -138,7 +133,7 @@ class DocumentBuilderView:
         res, cl = self.undo_stack.pop()
         self.app.resume = res
         self.app.cover_letter = cl
-        self.state.store.update(self.app)
+        self.state.update_application(self.app)
         self.refresh()
         self.safe_update()
 
@@ -149,7 +144,7 @@ class DocumentBuilderView:
         res, cl = self.redo_stack.pop()
         self.app.resume = res
         self.app.cover_letter = cl
-        self.state.store.update(self.app)
+        self.state.update_application(self.app)
         self.refresh()
         self.safe_update()
 
@@ -313,7 +308,6 @@ class DocumentBuilderView:
             ),
         )
 
-        # Single combined Export dropdown button styled like the primary orange button
         export_btn = ft.PopupMenuButton(
             tooltip="Export document",
             content=ft.Container(
@@ -526,18 +520,28 @@ class DocumentBuilderView:
             return
         self.chat_input_text = ""
         self.app.chat_history.append({"role": "user", "text": text})
-        self.state.store.update(self.app)
+        self.state.update_application(self.app)
         self._set_busy("Applying change...")
 
         def _worker():
             self._push_undo()
-            changed, reply = self.state.apply_chat_edit(self.app, self.mode, text)
-            if not changed and self.undo_stack:
+            reply = self.state.edit_document(
+                self.app,
+                self.mode,
+                text,
+                history=self.app.chat_history,
+            )
+            if reply.changed and reply.updated_doc is not None:
+                if self.mode == "resume":
+                    self.app.resume = reply.updated_doc
+                else:
+                    self.app.cover_letter = reply.updated_doc
+            elif not reply.changed and self.undo_stack:
                 self.undo_stack.pop()
             if self.mode == "cover_letter" and self.app.cover_letter:
                 self._normalize_cl_in_place()
-            self.app.chat_history.append({"role": "assistant", "text": reply})
-            self.state.store.update(self.app)
+            self.app.chat_history.append({"role": "assistant", "text": reply.message})
+            self.state.update_application(self.app)
             self.busy_message = None
             self.refresh()
             self.safe_update()
@@ -553,12 +557,12 @@ class DocumentBuilderView:
         def _worker():
             try:
                 if mode == "resume":
-                    _, msg, _ = self.state.generate_resume_for_app(self.app, on_progress=self._set_busy)
+                    _, msg, _ = self.state.generate_resume(self.app, on_progress=self._set_busy)
                 else:
-                    _, msg, _ = self.state.generate_cover_letter_for_app(self.app, on_progress=self._set_busy)
+                    _, msg, _ = self.state.generate_cover_letter(self.app, on_progress=self._set_busy)
                     self._normalize_cl_in_place()
                 self.app.chat_history.append({"role": "assistant", "text": msg})
-                self.state.store.update(self.app)
+                self.state.update_application(self.app)
                 self.busy_message = None
                 self.refresh()
                 self.safe_update()
@@ -640,7 +644,7 @@ class DocumentBuilderView:
         sections = data.get("sections", [])
 
         def _save() -> None:
-            self.state.store.update(self.app)
+            self.state.update_application(self.app)
 
         def _move_section(si: int, delta: int) -> None:
             ni = si + delta
@@ -933,7 +937,7 @@ class DocumentBuilderView:
         paras = data.setdefault("paras", [])
 
         def _save() -> None:
-            self.state.store.update(self.app)
+            self.state.update_application(self.app)
 
         def _add_para() -> None:
             self._push_undo()

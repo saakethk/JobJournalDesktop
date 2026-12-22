@@ -52,7 +52,7 @@ class Memory:
 
     @property
     def remote(self) -> Github:
-        """ Lazily initializes the Github client so local-only usage doesn't require GITHUB_CLIENT_ID """
+        """ Lazily initializes the Github client """
         if self._remote is None:
             self._remote = Github(self.auth_checkpoint_path)
         return self._remote

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
+import logging
 import os
 from pathlib import Path
 import re
@@ -13,7 +14,7 @@ import webbrowser
 
 import flet as ft
 
-from ...memory.models import ExpDoc, get_exp_types
+from ...backend.types import ExpDoc, get_exp_types
 from ..md_blocks import (
     BlockKind,
     DocBlock,
@@ -24,25 +25,33 @@ from ..md_blocks import (
     render_block_spans,
     serialize_md_blocks,
 )
+from ...backend.models import CATEGORY_FOLDER_MAP
 from ..state import AppState
 from ..theme import (
     BG_CARD,
     BORDER,
+    BRAND,
+    OVERLAY_SCRIM,
+    PEACH_BG,
+    PEACH_FG,
     RADIUS_MD,
     RADIUS_SM,
+    SURFACE_SOFT,
+    SURFACE_TREE,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
+    SearchBar,
+    brand_button as _brand_button,
+    drawer_input as _drawer_input,
+    format_picker_date as _format_picker_date,
+    micro_label as _micro_label,
+    open_date_picker,
     outline_button,
     pill_badge,
 )
 
-# Shared visual tokens matching Applications page and drawers
-BRAND = "#B85314"
-BRAND_HOVER = "#9E450F"
-SURFACE_SOFT = "#FBF8F3"
-PEACH_BG = "#FCECD9"
-PEACH_FG = "#9A4510"
+logger = logging.getLogger(__name__)
 
 _PREFERRED_TYPE_ORDER = [
     "work",
@@ -74,19 +83,6 @@ def _card_heading(doc: ExpDoc) -> tuple[str, str]:
     return meta.title, ""
 
 
-def _format_picker_date(raw: str) -> str:
-    """Formats YYYY-MM-DD for display, preserving 'Present' or non-ISO values."""
-    text = (raw or "").strip()
-    if not text:
-        return ""
-    if text.lower() == "present":
-        return "Present"
-    try:
-        return datetime.strptime(text[:10], "%Y-%m-%d").strftime("%b %d, %Y")
-    except ValueError:
-        return text
-
-
 _LINK_TRIGGER_BRACKET_RE = re.compile(r"\[\[([^\[\]\n]*)$")
 _LINK_TRIGGER_MD_RE = re.compile(r"\[([^\[\]\n]+)\]\(([^)\n]*)$")
 
@@ -103,69 +99,6 @@ def _detect_link_trigger(text: str) -> Optional[tuple[int, str, str]]:
     if br_m:
         return br_m.start(), "", br_m.group(1)
     return None
-
-
-def _micro_label(text: str) -> ft.Text:
-    return ft.Text(
-        text.upper(),
-        size=10.5,
-        weight=ft.FontWeight.BOLD,
-        style=ft.TextStyle(color=TEXT_MUTED, letter_spacing=0.6),
-    )
-
-
-def _brand_button(text: str, on_click=None, height: int = 40, radius: int = RADIUS_SM, size: float = 13.5) -> ft.Button:
-    return ft.Button(
-        content=text,
-        height=height,
-        on_click=on_click,
-        style=ft.ButtonStyle(
-            bgcolor={
-                ft.ControlState.DEFAULT: BRAND,
-                ft.ControlState.HOVERED: BRAND_HOVER,
-            },
-            color="#FFFFFF",
-            text_style=ft.TextStyle(size=size, weight=ft.FontWeight.W_600),
-            shape=ft.RoundedRectangleBorder(radius=radius),
-            padding=ft.Padding.symmetric(horizontal=16),
-            elevation=0,
-        ),
-    )
-
-
-def _drawer_input(
-    value: str,
-    on_change,
-    *,
-    hint_text: str = "",
-    multiline: bool = False,
-    min_lines: int = 1,
-    max_lines: int = 1,
-    height: Optional[int] = 42,
-) -> ft.Container:
-    return ft.Container(
-        height=None if multiline else height,
-        bgcolor=SURFACE_SOFT,
-        border=ft.Border.all(1, BORDER),
-        border_radius=RADIUS_SM,
-        padding=ft.Padding.symmetric(horizontal=12, vertical=10 if multiline else 0),
-        alignment=None if multiline else ft.Alignment(-1, 0),
-        content=ft.TextField(
-            value=value,
-            hint_text=hint_text,
-            multiline=multiline,
-            dense=True,
-            min_lines=min_lines,
-            max_lines=max_lines,
-            border=ft.InputBorder.NONE,
-            filled=False,
-            content_padding=0,
-            color=TEXT_PRIMARY,
-            hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
-            text_style=ft.TextStyle(color=TEXT_PRIMARY, size=13.5, height=1.45 if multiline else None),
-            on_change=on_change,
-        ),
-    )
 
 
 class ExperiencesView:
@@ -188,46 +121,11 @@ class ExperiencesView:
         self.on_pick_image = on_pick_image
 
         self.search_query: str = ""
-        self._search_field = ft.TextField(
-            value="",
-            hint_text="Search experiences",
-            expand=True,
-            dense=True,
-            border=ft.InputBorder.NONE,
-            filled=False,
-            content_padding=0,
-            color=TEXT_PRIMARY,
-            text_size=13.5,
-            hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
-            on_change=self._on_search_change,
-        )
-        self._search_clear_btn = ft.Container(
-            width=24,
-            height=24,
-            border_radius=RADIUS_SM,
-            alignment=ft.Alignment(0, 0),
-            visible=False,
-            on_click=lambda _: self._clear_search(),
-            content=ft.Icon(ft.Icons.CLOSE, size=15, color=TEXT_MUTED),
-        )
-        self._search_box = ft.Container(
-            width=260,
-            height=40,
-            bgcolor=SURFACE_SOFT,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_SM,
-            padding=ft.Padding.only(left=12, right=6),
-            content=ft.Row(
-                spacing=8,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Icon(ft.Icons.SEARCH, size=17, color=TEXT_MUTED),
-                    self._search_field,
-                    self._search_clear_btn,
-                ],
-            ),
-        )
-        self._tree_container = ft.Container(width=330, bgcolor="#FCFBF9")
+        self._search_bar = SearchBar("Search experiences", on_change=self._apply_search_query)
+        self._search_field = self._search_bar.field
+        self._search_clear_btn = self._search_bar.clear_btn
+        self._search_box = self._search_bar.control
+        self._tree_container = ft.Container(width=330, bgcolor=SURFACE_TREE)
         self.collapsed_ids: set[str] = {"university_of_florida"}  # keep dense course list tidy by default
         self.selected_id: Optional[str] = None
         self.fullscreen: bool = False
@@ -312,26 +210,26 @@ class ExperiencesView:
     def _safe_update(self) -> None:
         try:
             self.page.update()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("page.update skipped: %s", exc)
 
     def _notify_changed(self) -> None:
         if self.on_memory_changed:
             self.on_memory_changed()
 
     def _default_selection(self) -> Optional[ExpDoc]:
-        tops = self.state.top_level_docs()
+        tops = self.state.list_top_level_experiences()
         if not tops:
             return None
         work = [d for d in tops if d.metadata.type == "work"]
         return work[0] if work else tops[0]
 
     def _load_editor_state(self, doc_id: str) -> None:
-        doc = self.state.mem.docs.get(doc_id)
+        doc = self.state.get_experience(doc_id)
         if not doc:
             return
         self.selected_id = doc_id
-        parent = self.state.mem.get_parent(doc_id)
+        parent = self.state.get_experience_parent(doc_id)
         self.ed_parent_id = parent.id if parent else "__top__"
         self.ed_type = doc.metadata.type
         self.ed_title = doc.metadata.title
@@ -367,18 +265,18 @@ class ExperiencesView:
         self.refresh()
         self._safe_update()
 
-    def _on_search_change(self, e: ft.ControlEvent) -> None:
-        self.search_query = e.control.value or ""
-        self._search_clear_btn.visible = bool(self.search_query)
+    def _apply_search_query(self, val: str) -> None:
+        self.search_query = val
         self._tree_container.content = self._build_tree_content()
         self._safe_update()
 
+    def _on_search_change(self, e: ft.ControlEvent) -> None:
+        val = e.control.value or ""
+        self._search_bar.sync(val)
+        self._apply_search_query(val)
+
     def _clear_search(self) -> None:
-        self.search_query = ""
-        self._search_field.value = ""
-        self._search_clear_btn.visible = False
-        self._tree_container.content = self._build_tree_content()
-        self._safe_update()
+        self._search_bar.clear()
 
     def _matches_query(self, doc: ExpDoc, q: str) -> bool:
         if not q:
@@ -386,22 +284,20 @@ class ExperiencesView:
         heading, sub = _card_heading(doc)
         return q in heading.lower() or q in sub.lower() or q in doc.metadata.type.lower() or q in doc.content.lower()
 
-    # ---- Top-Level Render ----
-
     def refresh(self) -> None:
-        if self.selected_id is None or self.selected_id not in self.state.mem.docs:
+        docs = self.state.list_experiences()
+        if self.selected_id is None or self.selected_id not in docs:
             default_doc = self._default_selection()
             if default_doc is not None:
                 self._load_editor_state(default_doc.id)
             else:
                 self.selected_id = None
 
-        if self.fullscreen and self.selected_id and self.selected_id in self.state.mem.docs:
-            self.root.content = self._build_editor_pane(self.state.mem.docs[self.selected_id])
+        if self.fullscreen and self.selected_id and self.selected_id in docs:
+            self.root.content = self._build_editor_pane(docs[self.selected_id])
             return
 
-        self._search_field.value = self.search_query
-        self._search_clear_btn.visible = bool(self.search_query)
+        self._search_bar.sync(self.search_query)
 
         header = ft.Container(
             bgcolor=BG_CARD,
@@ -425,8 +321,8 @@ class ExperiencesView:
 
         self._tree_container.content = self._build_tree_content()
         editor_pane = (
-            self._build_editor_pane(self.state.mem.docs[self.selected_id])
-            if self.selected_id and self.selected_id in self.state.mem.docs
+            self._build_editor_pane(docs[self.selected_id])
+            if self.selected_id and self.selected_id in docs
             else self._build_empty_editor()
         )
 
@@ -459,13 +355,11 @@ class ExperiencesView:
             return [self._wrap_new_drawer()]
         return []
 
-    # ---- Left Master Tree Pane ----
-
     def _build_tree_content(self) -> ft.Control:
         q = self.search_query.strip().lower()
         section_types = _ordered_section_types()
         grouped: dict[str, list[ExpDoc]] = {t: [] for t in section_types}
-        for doc in self.state.top_level_docs():
+        for doc in self.state.list_top_level_experiences():
             doc_type = doc.metadata.type
             if doc_type not in grouped:
                 grouped[doc_type] = []
@@ -476,7 +370,7 @@ class ExperiencesView:
         for sec_type in section_types:
             section_rows: list[ft.Control] = []
             for parent in grouped[sec_type]:
-                children = self.state.mem.get_children(parent.id)
+                children = self.state.get_experience_children(parent.id)
                 matching_children = [c for c in children if self._matches_query(c, q)]
                 parent_matches = self._matches_query(parent, q)
                 if q and not parent_matches and not matching_children:
@@ -635,7 +529,7 @@ class ExperiencesView:
             self._dragging_id = None
             if drag_id and drag_id != pid:
                 try:
-                    self.state.move_exp_parent(drag_id, pid)
+                    self.state.move_experience_parent(drag_id, pid)
                     self.collapsed_ids.discard(pid)
                     if self.selected_id == drag_id:
                         self.ed_parent_id = pid
@@ -729,11 +623,9 @@ class ExperiencesView:
             on_drag_complete=_on_complete,
         )
 
-    # ---- Right Detail Editor Pane (WYSIWYG Blocks — No Raw Markdown) ----
-
     def _build_empty_editor(self) -> ft.Control:
-        if not self.state.mem.docs:
-            _, display_path = self.state.experiences_dir_display()
+        if not self.state.list_experiences():
+            _, display_path = self.state.get_experiences_dir_display()
             actions: list[ft.Control] = [
                 _brand_button("+ Log an experience", on_click=lambda _: self._open_new_drawer(None)),
             ]
@@ -778,10 +670,10 @@ class ExperiencesView:
             webbrowser.open(clean)
             return
         # Resolve relative .md links inside the experiences directory
-        doc_path = self.state.mem.doc_paths.get(doc.id)
+        doc_path = self.state.get_experience_path(doc.id)
         if doc_path is not None:
             target = (doc_path.parent / clean).resolve()
-            for candidate_id, candidate_path in self.state.mem.doc_paths.items():
+            for candidate_id, candidate_path in self.state.get_all_experience_paths().items():
                 if candidate_path.resolve() == target:
                     self._select_doc(candidate_id)
                     return
@@ -793,7 +685,7 @@ class ExperiencesView:
         stack = [doc.id]
         while stack:
             cur = stack.pop()
-            for ch in self.state.mem.get_children(cur):
+            for ch in self.state.get_experience_children(cur):
                 if ch.id not in descendants:
                     descendants.add(ch.id)
                     stack.append(ch.id)
@@ -810,7 +702,7 @@ class ExperiencesView:
                 on_click=lambda _: self._select_parent("__top__"),
             )
         ]
-        for d in sorted(self.state.mem.docs.values(), key=lambda x: _card_heading(x)[0].lower()):
+        for d in sorted(self.state.list_experiences().values(), key=lambda x: _card_heading(x)[0].lower()):
             if d.id not in descendants:
                 name = _card_heading(d)[0]
                 label_map[d.id] = name
@@ -863,29 +755,7 @@ class ExperiencesView:
         help_text: str,
         on_pick: Callable[[str], None],
     ) -> None:
-        initial: date = date.today()
-        text = (current_value or "").strip()
-        if text and text.lower() != "present":
-            try:
-                initial = datetime.strptime(text[:10], "%Y-%m-%d").date()
-            except ValueError:
-                pass
-
-        def _handle_change(e: ft.ControlEvent) -> None:
-            picked = e.control.value
-            if picked is None:
-                return
-            iso = picked.strftime("%Y-%m-%d") if hasattr(picked, "strftime") else str(picked)[:10]
-            on_pick(iso)
-
-        picker = ft.DatePicker(
-            value=initial,
-            first_date=date(2005, 1, 1),
-            last_date=date(2035, 12, 31),
-            help_text=help_text,
-            on_change=_handle_change,
-        )
-        self.page.show_dialog(picker)
+        open_date_picker(self.page, current_value, help_text, on_pick)
 
     def _build_drawer_date_field(
         self,
@@ -1209,7 +1079,7 @@ class ExperiencesView:
                     )
                 )
         else:
-            parent_doc = self.state.mem.get_parent(doc.id)
+            parent_doc = self.state.get_experience_parent(doc.id)
             parent_name = _card_heading(parent_doc)[0] if parent_doc else "Top level"
             meta_controls = [
                 _meta_col("Start", ft.Text(_format_picker_date(self.ed_start) or "—", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY)),
@@ -1406,7 +1276,7 @@ class ExperiencesView:
 
     def _build_display_block(self, doc: ExpDoc, idx: int, blk: DocBlock, num_seq: int, *, editable: bool = True) -> ft.Control:
         if blk.kind == "image":
-            doc_path = self.state.mem.doc_paths.get(doc.id)
+            doc_path = self.state.get_experience_path(doc.id)
             img_path: Optional[Path] = None
             if doc_path is not None and blk.src:
                 candidate = (doc_path.parent / blk.src).resolve()
@@ -1600,8 +1470,8 @@ class ExperiencesView:
         """Computes a repo-style relative Markdown path from the active doc to target_doc_id."""
         if not self.selected_id:
             return f"./{target_doc_id}/main.md"
-        from_path = self.state.mem.doc_paths.get(self.selected_id)
-        to_path = self.state.mem.doc_paths.get(target_doc_id)
+        from_path = self.state.get_experience_path(self.selected_id)
+        to_path = self.state.get_experience_path(target_doc_id)
         if from_path is None or to_path is None:
             return f"./{target_doc_id}/main.md"
         rel = os.path.relpath(to_path.resolve(), from_path.parent.resolve()).replace(os.sep, "/")
@@ -1612,11 +1482,11 @@ class ExperiencesView:
     def _matching_link_docs(self, query: str, limit: int = 6) -> list[ExpDoc]:
         q = query.strip().lower()
         candidates: list[tuple[int, str, ExpDoc]] = []
-        for d in self.state.mem.docs.values():
+        for d in self.state.list_experiences().values():
             if d.id == self.selected_id:
                 continue
             heading, sub = _card_heading(d)
-            parent = self.state.mem.get_parent(d.id)
+            parent = self.state.get_experience_parent(d.id)
             parent_name = _card_heading(parent)[0] if parent else ""
             hay_h = heading.lower()
             hay_all = f"{heading} {sub} {parent_name} {d.metadata.type}".lower()
@@ -1671,7 +1541,7 @@ class ExperiencesView:
         else:
             for d in matches:
                 heading, sub = _card_heading(d)
-                parent = self.state.mem.get_parent(d.id)
+                parent = self.state.get_experience_parent(d.id)
                 meta_text = sub or (f"Under {_card_heading(parent)[0]}" if parent else d.metadata.type.capitalize())
                 rows.append(
                     ft.Container(
@@ -1988,7 +1858,7 @@ class ExperiencesView:
         self.ed_blocks_modified = True
         self.ed_dirty = True
 
-        # Auto-insert a matching next block (Notion-style list continuation!)
+        # Continue the current list item type on Enter.
         next_kind: BlockKind = blk.kind if blk.kind in ("bullet", "numbered") else "paragraph"
         new_blk = DocBlock(kind=next_kind, text="", dirty=True)
         self.ed_blocks.insert(idx + 1, new_blk)
@@ -2034,20 +1904,11 @@ class ExperiencesView:
         self.refresh()
         self._safe_update()
 
-    def _add_block(self, kind: BlockKind) -> None:
-        blk = DocBlock(kind=kind, text="", dirty=True)
-        self.ed_blocks.append(blk)
-        self.ed_blocks_modified = True
-        self.ed_dirty = True
-        self.editing_block_idx = len(self.ed_blocks) - 1
-        self.refresh()
-        self._safe_update()
-
     def add_images_from_paths(self, file_paths: list[str]) -> int:
         """Copies selected image file(s) into the active experience's assets/ folder and appends blocks."""
         if not self.selected_id:
             return 0
-        doc_path = self.state.mem.doc_paths.get(self.selected_id)
+        doc_path = self.state.get_experience_path(self.selected_id)
         if doc_path is None:
             self.show_snack("Save the experience first before adding images.", True)
             return 0
@@ -2206,7 +2067,7 @@ class ExperiencesView:
         if not doc_id:
             return False
         with self._save_lock:
-            doc = self.state.mem.docs.get(doc_id)
+            doc = self.state.get_experience(doc_id)
             if doc is None:
                 return False
             meta: dict[str, Any] = {
@@ -2225,11 +2086,11 @@ class ExperiencesView:
 
             content_md = self._build_snapshot_markdown(meta["title"])
             try:
-                self.state.mem.upsert_exp(doc_id, meta, content_md)
+                self.state.save_experience(doc_id, meta, content_md)
                 desired_parent = None if self.ed_parent_id == "__top__" else self.ed_parent_id
-                current_parent = self.state.mem.get_parent(doc_id)
+                current_parent = self.state.get_experience_parent(doc_id)
                 if (current_parent.id if current_parent else None) != desired_parent:
-                    self.state.move_exp_parent(doc_id, desired_parent)
+                    self.state.move_experience_parent(doc_id, desired_parent)
                 if self.selected_id == doc_id:
                     self.ed_raw_content = content_md
                     self.ed_dirty = False
@@ -2245,17 +2106,10 @@ class ExperiencesView:
                 self.show_snack(f"Save failed: {exc}", True)
                 return False
 
-    def _save_editor(self, doc: ExpDoc) -> None:
-        self._flush_autosave()
-        self._load_editor_state(doc.id)
-        self.refresh()
-        self._safe_update()
-        self._notify_changed()
-
     def _toggle_fullscreen(self, enabled: bool) -> None:
         if not enabled:
             self._flush_autosave()
-            if self.selected_id and self.selected_id in self.state.mem.docs:
+            if self.selected_id and self.state.get_experience(self.selected_id) is not None:
                 self._load_editor_state(self.selected_id)
         self.fullscreen = enabled
         self.refresh()
@@ -2264,15 +2118,13 @@ class ExperiencesView:
 
     def _delete_current_exp(self, doc_id: str) -> None:
         self._cancel_autosave()
-        if self.state.mem.delete_exp(doc_id):
+        if self.state.delete_experience(doc_id):
             self.selected_id = None
             self.fullscreen = False
             self.refresh()
             self._safe_update()
             self._notify_changed()
             self.show_snack("Experience deleted.", False)
-
-    # ---- New Experience Drawer (matches Applications drawers) ----
 
     def _open_new_drawer(self, parent_id: Optional[str]) -> None:
         self.show_new_drawer = True
@@ -2370,9 +2222,10 @@ class ExperiencesView:
                 )
             )
 
+        parent_doc = self.state.get_experience(self.new_parent_id) if self.new_parent_id else None
         parent_label = (
-            f"Adding under: {_card_heading(self.state.mem.docs[self.new_parent_id])[0]}"
-            if (self.new_parent_id and self.new_parent_id in self.state.mem.docs)
+            f"Adding under: {_card_heading(parent_doc)[0]}"
+            if parent_doc is not None
             else "Top-level experience"
         )
 
@@ -2504,7 +2357,7 @@ class ExperiencesView:
             expand=True,
             spacing=0,
             controls=[
-                ft.Container(expand=True, bgcolor="#55211A14", on_click=lambda _: self._close_new_drawer()),
+                ft.Container(expand=True, bgcolor=OVERLAY_SCRIM, on_click=lambda _: self._close_new_drawer()),
                 ft.Container(
                     width=480,
                     bgcolor=BG_CARD,
@@ -2529,7 +2382,7 @@ class ExperiencesView:
             self.show_snack("Please enter a title or role.", True)
             return
 
-        exp_id = self.state.unique_exp_id(self.new_company.strip() or title)
+        exp_id = self.state.create_experience_id(self.new_company.strip() or title)
         meta: dict[str, Any] = {
             "type": self.new_type,
             "title": title,
@@ -2544,23 +2397,13 @@ class ExperiencesView:
         elif self.new_type == "project" and self.new_link.strip():
             meta["link"] = self.new_link.strip()
 
-        folder_map = {
-            "work": "work",
-            "education": "education",
-            "personal education": "education",
-            "extracurricular": "extracurriculars",
-            "project": "personal",
-            "course": "education",
-            "team": "extracurriculars",
-        }
-
         try:
             content_md = plain_text_to_md(title, "")
-            self.state.mem.upsert_exp(
+            self.state.save_experience(
                 exp_id=exp_id,
                 metadata=meta,
                 content=content_md,
-                category_path=None if self.new_parent_id else folder_map.get(self.new_type, self.new_type),
+                category_path=None if self.new_parent_id else CATEGORY_FOLDER_MAP.get(self.new_type, self.new_type),
                 parent_id=self.new_parent_id,
             )
             self.show_new_drawer = False

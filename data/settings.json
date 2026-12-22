@@ -1,6 +1,5 @@
 {
-  "llm_base_url": "https://api.groq.com/openai/v1",
-  "llm_model_name": "llama-3.3-70b-versatile",
-  "llm_api_key": "",
-  "reranker_model_name": "Qwen/Qwen3-Reranker-0.6B"
+  "llm_base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "llm_model_name": "gemini-2.5-flash",
+  "llm_api_key": ""
 }
