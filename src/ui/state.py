@@ -384,9 +384,28 @@ def _write_html_pdf(body_html: str, out_path: Path, margin: float = 36) -> Path:
 class AppState:
     """Shared application state bridging Memory, Pipeline, Renderer, and ApplicationStore."""
 
-    def __init__(self, mem_dir: str = "experiences", apps_path: str = "data/applications.json"):
+    DEFAULT_MEM_DIR = "experiences"
+
+    def __init__(
+        self,
+        mem_dir: Optional[str] = None,
+        apps_path: str = "data/applications.json",
+        settings_path: str = "data/settings.json",
+    ):
         load_dotenv()
-        self.mem = Memory(mem_dir)
+        self.settings_path = Path(settings_path)
+        self.settings: dict[str, Any] = self._load_settings()
+
+        if mem_dir is None:
+            saved_dir = str(self.settings.get("experiences_dir", "")).strip()
+            if saved_dir and Path(saved_dir).is_dir():
+                resolved_mem_dir = saved_dir
+            else:
+                resolved_mem_dir = self.DEFAULT_MEM_DIR
+        else:
+            resolved_mem_dir = mem_dir
+
+        self.mem = Memory(resolved_mem_dir)
         self.store = ApplicationStore(apps_path)
         self.renderer = Renderer()
 
@@ -394,18 +413,147 @@ class AppState:
         self._llm = None
         self._llm_config_key: Optional[tuple[str, str, str]] = None
 
-        self.llm_provider: str = os.environ.get("JOB_JOURNAL_PROVIDER", "gemini")
-        self.llm_model_name: str = os.environ.get("JOB_JOURNAL_MODEL", "gemini-2.5-flash")
-        self.llm_base_url: str = os.environ.get(
-            "JOB_JOURNAL_BASE_URL",
-            "https://generativelanguage.googleapis.com/v1beta/openai/",
+        self.llm_model_name: str = str(
+            self.settings.get("llm_model_name")
+            or os.environ.get("JOB_JOURNAL_MODEL", "gemini-2.5-flash")
         )
-        self.reranker_model_name: str = os.environ.get("JOB_JOURNAL_RERANKER", "Qwen/Qwen3-Reranker-0.6B")
+        self.llm_base_url: str = str(
+            self.settings.get("llm_base_url")
+            or os.environ.get(
+                "JOB_JOURNAL_BASE_URL",
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+            )
+        )
+        self.llm_api_key: str = str(self.settings.get("llm_api_key") or "")
+        self.llm_provider: str = "local" if self._is_local_endpoint(self.llm_base_url) else "custom"
+
+    def _load_settings(self) -> dict[str, Any]:
+        if not self.settings_path.exists():
+            return {}
+        try:
+            data = json.loads(self.settings_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_settings(self) -> None:
+        self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+        self.settings_path.write_text(json.dumps(self.settings, indent=2), encoding="utf-8")
+
+    @property
+    def experiences_dir(self) -> Path:
+        return self.mem.root_dir.resolve()
+
+    def is_default_experiences_dir(self) -> bool:
+        try:
+            return self.experiences_dir == Path(self.DEFAULT_MEM_DIR).resolve()
+        except Exception:
+            return False
+
+    def experiences_dir_display(self) -> tuple[str, str]:
+        """Returns (short_name, display_path) with home directory shortened to '~'."""
+        resolved = self.experiences_dir
+        full = str(resolved)
+        try:
+            home = str(Path.home())
+            if full == home:
+                full = "~"
+            elif full.startswith(home + os.sep):
+                full = "~" + full[len(home) :]
+        except Exception:
+            pass
+        return resolved.name or full, full
+
+    def set_experiences_dir(
+        self,
+        new_dir: str | Path,
+        persist: bool = True,
+        init_if_missing: bool = True,
+    ) -> tuple[int, list[str]]:
+        """Switches the active Memory root directory to an empty folder, initializes
+        reserved JSON files, and optionally persists the path.
+
+        Raises ValueError if the directory does not exist or is not empty.
+        Returns (doc_count, created_reserved_filenames).
+        """
+        path = Path(new_dir).expanduser().resolve()
+        if not path.exists() or not path.is_dir():
+            raise ValueError(f"Directory does not exist: {new_dir}")
+        entries = [p for p in path.iterdir() if p.name != ".DS_Store"]
+        if entries:
+            raise ValueError("Please choose an empty folder.")
+        created: list[str] = []
+        mem = Memory(str(path))
+        if init_if_missing:
+            missing = sorted(f for f in Memory.RESERVED_FILES if not (path / f).exists())
+            if missing:
+                mem.init_experiences(overwrite=False)
+                created = missing
+        self.mem = mem
+        self._pipeline = None
+        if persist:
+            self.settings["experiences_dir"] = str(path)
+            self._save_settings()
+        return len(self.mem.docs), created
+
+    def reset_experiences_dir(self, persist: bool = True) -> int:
+        """Resets the active Memory root directory back to the default 'experiences' folder."""
+        default_path = Path(self.DEFAULT_MEM_DIR).resolve()
+        self.mem = Memory(str(default_path))
+        self._pipeline = None
+        if persist and "experiences_dir" in self.settings:
+            del self.settings["experiences_dir"]
+            self._save_settings()
+        return len(self.mem.docs)
+
+    @staticmethod
+    def _is_local_endpoint(base_url: str) -> bool:
+        low = (base_url or "").lower()
+        return any(host in low for host in ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal", "[::1]"))
+
+    def resolve_api_key(self) -> str:
+        """Resolves API key solely from user-entered setting, or 'not-needed' for local endpoints."""
+        explicit = self.llm_api_key.strip()
+        if explicit:
+            return explicit
+        if self._is_local_endpoint(self.llm_base_url):
+            return "not-needed"
+        return ""
+
+    def api_key_source_label(self) -> str:
+        if self.llm_api_key.strip():
+            return "Saved key"
+        if self._is_local_endpoint(self.llm_base_url):
+            return "Local endpoint"
+        return "Missing key"
+
+    def save_ai_settings(self) -> None:
+        """Persists OpenAI-compatible endpoint settings to settings.json and resets cached client."""
+        self.llm_provider = "local" if self._is_local_endpoint(self.llm_base_url) else "custom"
+        self.settings["llm_base_url"] = self.llm_base_url.strip()
+        self.settings["llm_model_name"] = self.llm_model_name.strip()
+        self.settings["llm_api_key"] = self.llm_api_key.strip()
+        self.settings.pop("reranker_model_name", None)
+        self._save_settings()
+        self.reset_ai_clients()
 
     def has_api_key(self) -> bool:
-        if self.llm_provider == "local":
+        if not self.llm_base_url.strip() or not self.llm_model_name.strip():
+            return False
+        if self._is_local_endpoint(self.llm_base_url):
             return True
-        return bool(os.environ.get("GEMINI_API_KEY", "").strip())
+        return bool(self.resolve_api_key())
+
+    def test_llm_connection(self) -> tuple[bool, str]:
+        """Performs a minimal request against the configured OpenAI-compatible endpoint."""
+        try:
+            llm = self._init_llm()
+            resp = llm.invoke("Reply with the single word: ok")
+            text = (resp.content if hasattr(resp, "content") else str(resp)).strip()
+            snippet = (text[:60] + "...") if len(text) > 60 else text
+            return True, f"Connected ({self.llm_model_name}): {snippet or 'OK'}"
+        except Exception as exc:
+            return False, str(exc)
 
     def has_github_client_id(self) -> bool:
         return bool(os.environ.get("GITHUB_CLIENT_ID", "").strip())
@@ -428,38 +576,39 @@ class AppState:
         self._llm_config_key = None
 
     def _init_llm(self):
-        cfg_key = (self.llm_provider, self.llm_model_name, self.llm_base_url)
+        base_url = self.llm_base_url.strip()
+        model = self.llm_model_name.strip()
+        api_key = self.resolve_api_key()
+        if not base_url:
+            raise RuntimeError("Base URL is required for the OpenAI-compatible endpoint.")
+        if not model:
+            raise RuntimeError("Model name is required.")
+        if not api_key:
+            raise RuntimeError("No API key configured. Enter an API key in Profile → AI Pipeline.")
+
+        cfg_key = (base_url, model, api_key)
         if self._llm is not None and self._llm_config_key == cfg_key:
             return self._llm
 
-        from langchain_core.rate_limiters import InMemoryRateLimiter
         from langchain_openai import ChatOpenAI
 
-        if self.llm_provider == "local":
-            self._llm = ChatOpenAI(
-                model=self.llm_model_name,
-                base_url=self.llm_base_url,
-                api_key="local",
-                temperature=0,
-                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-            )
-        else:
-            api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-            if not api_key:
-                raise RuntimeError("GEMINI_API_KEY is not set in environment or .env.")
-            rate_limiter = InMemoryRateLimiter(
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "base_url": base_url,
+            "api_key": api_key,
+            "temperature": 0,
+            "max_retries": 4,
+        }
+        if "googleapis.com" in base_url.lower():
+            from langchain_core.rate_limiters import InMemoryRateLimiter
+
+            kwargs["rate_limiter"] = InMemoryRateLimiter(
                 requests_per_second=0.22,
                 check_every_n_seconds=0.5,
                 max_bucket_size=1,
             )
-            self._llm = ChatOpenAI(
-                model=self.llm_model_name,
-                base_url=self.llm_base_url,
-                api_key=api_key,
-                temperature=0,
-                rate_limiter=rate_limiter,
-                max_retries=4,
-            )
+
+        self._llm = ChatOpenAI(**kwargs)
         self._llm_config_key = cfg_key
         return self._llm
 
@@ -469,11 +618,12 @@ class AppState:
             return self._pipeline
         _emit(on_progress, "Initializing AI writer...")
         llm = self._init_llm()
-        _emit(on_progress, f"Loading reranker ({self.reranker_model_name})...")
+        reranker_name = os.environ.get("JOB_JOURNAL_RERANKER", "Qwen/Qwen3-Reranker-0.6B")
+        _emit(on_progress, f"Loading reranker ({reranker_name})...")
         from sentence_transformers import CrossEncoder
         from ..pipeline import Pipeline
 
-        cross_encoder = CrossEncoder(self.reranker_model_name)
+        cross_encoder = CrossEncoder(reranker_name)
         self._pipeline = Pipeline(llm, cross_encoder, mem_dir=str(self.mem.root_dir))
         self._pipeline.mem = self.mem
         return self._pipeline

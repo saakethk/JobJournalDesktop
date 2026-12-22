@@ -71,6 +71,46 @@ class ApplicationsView:
         self.on_state_changed = on_state_changed
 
         self.search_query: str = ""
+        self._search_field = ft.TextField(
+            value="",
+            hint_text="Search company or role",
+            expand=True,
+            dense=True,
+            border=ft.InputBorder.NONE,
+            filled=False,
+            content_padding=0,
+            color=TEXT_PRIMARY,
+            text_size=13.5,
+            hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
+            on_change=self._on_search_change,
+        )
+        self._search_clear_btn = ft.Container(
+            width=24,
+            height=24,
+            border_radius=RADIUS_SM,
+            alignment=ft.Alignment(0, 0),
+            visible=False,
+            on_click=lambda _: self._clear_search(),
+            content=ft.Icon(ft.Icons.CLOSE, size=15, color=TEXT_MUTED),
+        )
+        self._search_box = ft.Container(
+            width=260,
+            height=40,
+            bgcolor=SURFACE_SOFT,
+            border=ft.Border.all(1, BORDER),
+            border_radius=RADIUS_SM,
+            padding=ft.Padding.only(left=12, right=6),
+            content=ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(ft.Icons.SEARCH, size=17, color=TEXT_MUTED),
+                    self._search_field,
+                    self._search_clear_btn,
+                ],
+            ),
+        )
+        self._board_container = ft.Container(expand=True, padding=0)
         self.selected_app_id: Optional[str] = None
         self.wizard_step: Optional[int] = None
         self.busy_message: Optional[str] = None
@@ -107,47 +147,23 @@ class ApplicationsView:
         self.busy_message = msg
         self._notify_shell()
 
-    def refresh(self) -> None:
+    def _build_columns_row(self) -> ft.Row:
         apps = self.state.store.applications
-
-        search_box = ft.Container(
-            width=260,
-            height=40,
-            bgcolor=SURFACE_SOFT,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_SM,
-            padding=ft.Padding.only(left=12, right=6),
-            content=ft.Row(
-                spacing=8,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Icon(ft.Icons.SEARCH, size=17, color=TEXT_MUTED),
-                    ft.TextField(
-                        value=self.search_query,
-                        hint_text="Search company or role",
-                        expand=True,
-                        dense=True,
-                        border=ft.InputBorder.NONE,
-                        filled=False,
-                        content_padding=0,
-                        color=TEXT_PRIMARY,
-                        text_size=13.5,
-                        hint_style=ft.TextStyle(color=TEXT_MUTED, size=13),
-                        on_change=self._on_search_change,
-                    ),
-                    ft.Container(
-                        width=24,
-                        height=24,
-                        border_radius=RADIUS_SM,
-                        alignment=ft.Alignment(0, 0),
-                        on_click=lambda _: self._clear_search(),
-                        content=ft.Icon(ft.Icons.CLOSE, size=15, color=TEXT_MUTED),
-                    )
-                    if self.search_query
-                    else ft.Container(),
-                ],
-            ),
+        q = self.search_query.strip().lower()
+        filtered = [
+            a for a in apps
+            if not q or q in a.company.lower() or q in a.role.lower()
+        ]
+        return ft.Row(
+            spacing=0,
+            expand=True,
+            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[self._build_column(stage, [a for a in filtered if a.stage == stage]) for stage in STAGES],
         )
+
+    def refresh(self) -> None:
+        self._search_field.value = self.search_query
+        self._search_clear_btn.visible = bool(self.search_query)
 
         new_btn = ft.Button(
             content="+ New application",
@@ -177,24 +193,13 @@ class ApplicationsView:
                     ft.Row(
                         spacing=10,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[search_box, new_btn],
+                        controls=[self._search_box, new_btn],
                     ),
                 ],
             ),
         )
 
-        q = self.search_query.strip().lower()
-        filtered = [
-            a for a in apps
-            if not q or q in a.company.lower() or q in a.role.lower()
-        ]
-
-        columns = ft.Row(
-            spacing=0,
-            expand=True,
-            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[self._build_column(stage, [a for a in filtered if a.stage == stage]) for stage in STAGES],
-        )
+        self._board_container.content = self._build_columns_row()
 
         board = ft.Container(
             expand=True,
@@ -205,11 +210,7 @@ class ApplicationsView:
                 controls=[
                     header,
                     ft.Divider(height=1, color=BORDER),
-                    ft.Container(
-                        expand=True,
-                        padding=0,
-                        content=columns,
-                    ),
+                    self._board_container,
                 ],
             ),
         )
@@ -269,12 +270,15 @@ class ApplicationsView:
 
     def _on_search_change(self, e: ft.ControlEvent) -> None:
         self.search_query = e.control.value or ""
-        self.refresh()
+        self._search_clear_btn.visible = bool(self.search_query)
+        self._board_container.content = self._build_columns_row()
         self.safe_update()
 
     def _clear_search(self) -> None:
         self.search_query = ""
-        self.refresh()
+        self._search_field.value = ""
+        self._search_clear_btn.visible = False
+        self._board_container.content = self._build_columns_row()
         self.safe_update()
 
     def _build_column(self, stage: StageType, items: list[ApplicationRecord]) -> ft.Control:

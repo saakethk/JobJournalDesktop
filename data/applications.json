@@ -30,8 +30,269 @@
         "Exposure to ERP, MES, or other enterprise data systems is a plus but not required."
       ]
     },
-    "resume": null,
-    "cover_letter": null,
-    "chat_history": []
+    "resume": {
+      "header": {
+        "name": "Saaketh Kesireddy",
+        "links": {
+          "Github": "https://github.com/saakethk",
+          "Linkedin": "https://www.linkedin.com/in/saaketh-kesireddy/",
+          "Devpost": "https://devpost.com/saakethk",
+          "Portfolio": "https://saaketh.me"
+        }
+      },
+      "sections": [
+        {
+          "title": "Education",
+          "items": [
+            {
+              "id": "university_of_florida",
+              "title": "University of Florida",
+              "degree": "B.S. Computer Science, Minor in Statistics",
+              "start_date": "2025-08-01",
+              "end_date": "2029-05-01",
+              "relevant_courses": [
+                "Intro to Programming with R",
+                "Databases",
+                "Intro to Probability",
+                "Computational Linear Algebra",
+                "Programming Language Concepts",
+                "Intro to Software Engineering",
+                "Discrete Structures",
+                "Data Structures & Algorithms",
+                "Computer Organization"
+              ],
+              "_kind": "EducationItem"
+            }
+          ]
+        },
+        {
+          "title": "Skills",
+          "items": [
+            {
+              "title": "Languages",
+              "items": [
+                "Python",
+                "SQL",
+                "Java",
+                "R",
+                "Typescript",
+                "C++"
+              ],
+              "_kind": "SkillItem"
+            },
+            {
+              "title": "Frameworks/Libraries",
+              "items": [
+                "Pandas",
+                "Numpy",
+                "FastAPI",
+                "Pytorch",
+                "Tensorflow",
+                "LangChain"
+              ],
+              "_kind": "SkillItem"
+            },
+            {
+              "title": "Tools",
+              "items": [
+                "Jupyter Notebooks",
+                "Codex",
+                "VS Code",
+                "Github",
+                "AWS",
+                "GCP",
+                "Linux",
+                "Docker",
+                "Ollama",
+                "Antigravity"
+              ],
+              "_kind": "SkillItem"
+            }
+          ]
+        },
+        {
+          "title": "Experience",
+          "items": [
+            {
+              "id": "cummins_cederberg",
+              "title": "Data Science Intern",
+              "company": "Cummins Cederberg",
+              "location": "Gainesville, FL",
+              "start_date": "2026-05-01",
+              "end_date": "Present",
+              "bullets": [
+                "Improved operational data visibility and tracking by developing internal and client-facing tools, including the AIS Market Demand Analysis framework and Company Projections Tracker, utilizing Python and SQL.",
+                "Accelerated data extraction by engineering an asynchronous chunked pipeline in Python using Pandas, NumPy, and GeoPandas to query, spatially filter, and store AWS vessel data in a DuckDB database.",
+                "Built an internal Python module to retrieve and analyze Automatic Identification System (AIS) data by querying AWS buckets and overcoming upstream rate limits identified through multithreading benchmarks.",
+                "Spearheaded R&D initiatives such as the Wave Buoy and Project Map projects, leveraging Pandas, NumPy, and modern AI tools to process large-scale data and solve complex engineering problems.",
+                "Post-processed 2,520,000+ data points collected over a 7-hour deployment by writing Python scripts to analyze 6-axis motion recorded at 100 Hz."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "engraft_lab",
+              "title": "Data Science Researcher",
+              "company": "ENGRAFT Lab, University of Florida",
+              "location": "Gainesville, FL",
+              "start_date": "2026-01-01",
+              "end_date": "Present",
+              "bullets": [
+                "Conducted exploratory data analysis across a corpus of 900,000+ clinical notes to identify extractable patient factors and design scalable querying workflows.",
+                "Parsed templated patterns across a large corpus of unstructured clinical notes using Python regex and conditional logic to extract clean categorical patient attributes.",
+                "Delivered a lightning talk on clinical natural language processing research to an audience of 100+ faculty and students by communicating complex technical findings effectively.",
+                "Built a custom annotation framework running natively inside Jupyter Notebooks without external HTML or JavaScript dependencies.",
+                "Engineered a production pipeline to extract 12+ structured factors across a corpus of 900,000+ clinical notes by developing agentic extraction workflows using LangChain."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "virtual_learning_lab",
+              "title": "Research Developer",
+              "company": "Virtual Learning Lab, University of Florida",
+              "location": "Gainesville, FL",
+              "start_date": "2025-08-01",
+              "end_date": "Present",
+              "bullets": [
+                "Conducted exploratory data analysis and experiments on word ladder generation by leveraging Python to collect, analyze, and iterate on pipeline outputs, resulting in an accepted research abstract.",
+                "Streamlined platform performance by 15% through data validation and SQL-based data manipulation within the Virtual Learning Lab research environment.",
+                "Improved user retention rates by 18% over a 3-month period by designing interactive story experiences for Team Funlit using exploratory data analysis and visualization techniques.",
+                "Achieved predictive classification of oral reading fluency by evaluating multiple machine learning models including XGBoost, neural networks, decision trees, and SVMs using Python and scikit-learn.",
+                "Unified fragmented data across three separate collection periods into a single normalized dataset, applying unsupervised clustering to identify and characterize four distinct reader subgroups."
+              ],
+              "_kind": "ExpItem"
+            }
+          ]
+        },
+        {
+          "title": "Project",
+          "items": [
+            {
+              "id": "turret",
+              "title": "Turret",
+              "start_date": "2026-08-01",
+              "end_date": "Present",
+              "summary": "Co-founded and developed an automated targeting turret using low-cost components, Python, and computer vision techniques for depth estimation. Collaborated across engineering disciplines to build the complete hardware-software system and analyze performance data.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "deepsift",
+              "title": "Deepsift",
+              "start_date": "2026-10-01",
+              "end_date": "2026-12-01",
+              "summary": "Developed and published a Python library on PyPI to streamline extracting and analyzing high-volume Reddit data. Utilized Python, data manipulation techniques, and software development practices to solve data ingestion challenges for over 1000 downloads.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "takeback",
+              "title": "Takeback",
+              "start_date": "2026-10-24",
+              "end_date": "2026-10-25",
+              "summary": "Developed Takeback for Gator Hack V, an application that uses Python and custom machine learning models trained on Chess.com game history to mimic individual chess players' styles and time-management patterns.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "heron",
+              "title": "Heron",
+              "start_date": "2026-10-17",
+              "end_date": "2026-10-18",
+              "summary": "Developed Heron, an iOS application providing real-time safety and operational monitoring across 300+ job sites, utilizing modern development practices and data visualization to track key metrics and improve site safety.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "m4ntis",
+              "title": "M4ntis",
+              "start_date": "2026-09-27",
+              "end_date": "2026-09-28",
+              "summary": "Built M4ntis at HackGT 13 to streamline the end-to-end workflow for algorithmic stock trading strategies using Python, SQL, and data visualization tools, applying statistical modeling and quantitative analysis to backtest and deploy financial models.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "baby_quant",
+              "title": "Baby Quant",
+              "start_date": "2026-01-23",
+              "end_date": "2026-01-25",
+              "summary": "Built Baby Quant at SwampHacks XI to streamline developing and backtesting trading algorithms using Python, data manipulation techniques, and predictive analytics. Collaborated in a team environment to design an analytical tool focused on data evaluation and problem-solving.",
+              "link": null,
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "grasp",
+              "title": "Grasp",
+              "start_date": "2025-10-25",
+              "end_date": "2025-10-26",
+              "summary": "Built Grasp, a central aggregator for emerging tech feeds designed to help software engineers stay up to date with new tools and industry trends, utilizing Python and Git to ship a scalable MVP from hackathon concept to production.",
+              "link": null,
+              "_kind": "ProjectItem"
+            }
+          ]
+        },
+        {
+          "title": "Extracurriculars",
+          "items": [
+            {
+              "id": "gator_llm",
+              "title": "Technical Vice President",
+              "company": "Gator LLM",
+              "location": "Gainesville, FL",
+              "start_date": "2026-10-01",
+              "end_date": "Present",
+              "bullets": [
+                "Scaled Gator LLM to a team of active student engineers by structuring specialized subteams and directing technical brainstorming sessions.",
+                "Directed technical strategy and advised project groups as Technical Vice President for Gator LLM, driving the long-term objective of pretraining an open-source LLM from scratch."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "sase",
+              "title": "Beginner Team Lead",
+              "company": "Society of Asian Scientists & Engineers",
+              "location": "Gainesville, FL",
+              "start_date": "2025-08-01",
+              "end_date": "Present",
+              "bullets": [
+                "Guided students through building their own data science projects by providing one-on-one coaching and leveraging Python and SQL for data manipulation and analysis.",
+                "Addressed knowledge gaps in software development practices by organizing structured workshops covering Git, databases, and containerization tools like Docker.",
+                "Strengthened core software engineering fundamentals by building full-stack applications collaboratively using Git and modern development practices.",
+                "Implemented LLM tool-calling capabilities for the AI-Advisor project using Python and FastAPI, improving automated query resolution accuracy by 30%.",
+                "Collaborated on software development practices within the SASE SWEET Team by utilizing Git for version control across two team projects, including AI-Advisor and Task Balance App."
+              ],
+              "_kind": "ExpItem"
+            }
+          ]
+        }
+      ]
+    },
+    "cover_letter": {
+      "header": {
+        "name": "Saaketh Kesireddy",
+        "links": {
+          "Github": "https://github.com/saakethk",
+          "Linkedin": "https://www.linkedin.com/in/saaketh-kesireddy/",
+          "Devpost": "https://devpost.com/saakethk",
+          "Portfolio": "https://saaketh.me"
+        }
+      },
+      "paras": [
+        "I am currently pursuing a Bachelor of Science in Computer Science with a Minor in Statistics at the University of Florida, where I have built a strong foundation in data manipulation, statistical analysis, and programming using Python and SQL. My coursework in subjects such as databases, probability, linear algebra, and data structures and algorithms has provided me with the technical rigor needed to tackle complex quantitative challenges and manage data effectively.",
+        "Through my hands-on experience as a Data Science Intern at Cummins Cederberg and as a Data Science Researcher in the ENGRAFT Lab, I have applied exploratory data analysis, built automated data pipelines using tools like GeoPandas and DuckDB, and scaled text extraction workflows across large datasets. Additionally, my project work\u2014ranging from developing internal desktop applications and projected usage trackers to designing low-cost sensor data pipelines\u2014demonstrates my capability to build reliable tools, validate assumptions, and communicate findings clearly to stakeholders.",
+        "I am deeply drawn to operational analytics, supply chain, and data-driven problem solving, and I am eager to bring my intellectual curiosity, strong analytical reasoning, and practical software engineering skills to your team. I would welcome the opportunity to contribute effectively, ask clarifying questions, and continue growing as a data scientist in a collaborative environment.",
+        "Sincerely,\nSaaketh Kesireddy"
+      ]
+    },
+    "chat_history": [
+      {
+        "role": "assistant",
+        "text": "Here is your resume for Intuitive. Click any text on the page to edit it directly, or ask me to reorder sections, lead with an experience, add/remove skills, or shorten it."
+      },
+      {
+        "role": "assistant",
+        "text": "Tailored cover letter generated with AI pipeline."
+      }
+    ]
   }
 ]

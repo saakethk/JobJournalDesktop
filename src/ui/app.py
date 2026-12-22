@@ -16,13 +16,12 @@ from .theme import (
     RADIUS_SM,
     TEXT_MUTED,
     TEXT_PRIMARY,
-    TEXT_SECONDARY,
-    status_dot,
 )
 from .views.applications import ApplicationsView
 from .views.builder import DocumentBuilderView
 from .views.experiences import ExperiencesView
 from .views.profile import ProfileView
+from .views.settings import SettingsView
 
 
 class JobJournalApp:
@@ -39,8 +38,21 @@ class JobJournalApp:
         self.page.window.min_height = 660
 
         self.state = AppState()
-        self.active_tab: Literal["applications", "experiences", "profile"] = "applications"
+        self.active_tab: Literal["applications", "experiences", "profile", "settings"] = "applications"
         self.builder_view: Optional[DocumentBuilderView] = None
+        self._folder_picker: Optional[ft.FilePicker] = None
+        self._image_picker: Optional[ft.FilePicker] = None
+        try:
+            self._folder_picker = ft.FilePicker()
+            self._image_picker = ft.FilePicker()
+            if hasattr(self.page, "services"):
+                if self._folder_picker not in self.page.services:
+                    self.page.services.append(self._folder_picker)
+                if self._image_picker not in self.page.services:
+                    self.page.services.append(self._image_picker)
+        except Exception:
+            self._folder_picker = None
+            self._image_picker = None
 
         self.applications_view = ApplicationsView(
             page=self.page,
@@ -55,8 +67,19 @@ class JobJournalApp:
             state=self.state,
             show_snack=self.show_snack,
             on_memory_changed=self.refresh_sidebar_status,
+            on_choose_dir=self.choose_experiences_dir,
+            on_pick_image=self.pick_experience_images,
         )
         self.profile_view = ProfileView(
+            page=self.page,
+            state=self.state,
+            show_snack=self.show_snack,
+            safe_update=self.safe_update,
+            on_state_changed=self.refresh_sidebar_status,
+            on_choose_dir=self.choose_experiences_dir,
+            on_reset_dir=self.reset_experiences_dir,
+        )
+        self.settings_view = SettingsView(
             page=self.page,
             state=self.state,
             show_snack=self.show_snack,
@@ -99,6 +122,92 @@ class JobJournalApp:
             self.render()
             self.safe_update()
 
+    def pick_experience_images(self) -> None:
+        if self._image_picker is None or not hasattr(self.page, "run_task"):
+            self.show_snack("Image picker is unavailable in this environment.", True)
+            return
+        self.page.run_task(self._pick_experience_images_async)
+
+    async def _pick_experience_images_async(self) -> None:
+        if self._image_picker is None:
+            return
+        try:
+            files = await self._image_picker.pick_files(
+                dialog_title="Add image",
+                file_type=ft.FilePickerFileType.IMAGE,
+                allow_multiple=True,
+            )
+            if not files:
+                return
+            paths = [f.path for f in files if getattr(f, "path", None)]
+            if paths:
+                self.experiences_view.add_images_from_paths(paths)
+        except Exception as exc:
+            self.show_snack(f"Could not open image picker: {exc}", True)
+
+    def choose_experiences_dir(self) -> None:
+        if self._folder_picker is None or not hasattr(self.page, "run_task"):
+            self.show_snack("Folder picker is unavailable in this environment.", True)
+            return
+        self.page.run_task(self._choose_experiences_dir_async)
+
+    async def _choose_experiences_dir_async(self) -> None:
+        if self._folder_picker is None:
+            return
+        try:
+            initial = str(self.state.experiences_dir) if self.state.experiences_dir.exists() else None
+            selected = await self._folder_picker.get_directory_path(
+                dialog_title="Choose experiences folder",
+                initial_directory=initial,
+            )
+            if not selected:
+                return
+            self.apply_experiences_dir(selected)
+        except Exception as exc:
+            self.show_snack(f"Could not open folder picker: {exc}", True)
+
+    def apply_experiences_dir(self, new_dir: str) -> None:
+        try:
+            count, created = self.state.set_experiences_dir(new_dir, persist=True, init_if_missing=True)
+            short_name, _ = self.state.experiences_dir_display()
+            self.experiences_view.on_memory_dir_changed()
+            self.profile_view.refresh()
+            self.settings_view.refresh()
+            self.render()
+            self.safe_update()
+            if created and count == 0:
+                self.show_snack(
+                    f"Initialized empty experiences folder '{short_name}'.",
+                    False,
+                )
+            elif created:
+                self.show_snack(
+                    f"Loaded {count} experience{'s' if count != 1 else ''} from '{short_name}' (added missing setup files).",
+                    False,
+                )
+            else:
+                self.show_snack(
+                    f"Loaded {count} experience{'s' if count != 1 else ''} from '{short_name}'.",
+                    False,
+                )
+        except Exception as exc:
+            self.show_snack(f"Could not load folder: {exc}", True)
+
+    def reset_experiences_dir(self) -> None:
+        try:
+            count = self.state.reset_experiences_dir(persist=True)
+            self.experiences_view.on_memory_dir_changed()
+            self.profile_view.refresh()
+            self.settings_view.refresh()
+            self.render()
+            self.safe_update()
+            self.show_snack(
+                f"Reset to default folder ({count} experience{'s' if count != 1 else ''}).",
+                False,
+            )
+        except Exception as exc:
+            self.show_snack(f"Could not reset folder: {exc}", True)
+
     def open_builder(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"]) -> None:
         self.builder_view = DocumentBuilderView(
             page=self.page,
@@ -118,7 +227,7 @@ class JobJournalApp:
         self.render()
         self.safe_update()
 
-    def _switch_tab(self, tab: Literal["applications", "experiences", "profile"]) -> None:
+    def _switch_tab(self, tab: Literal["applications", "experiences", "profile", "settings"]) -> None:
         self.active_tab = tab
         self.builder_view = None
         self.render()
@@ -147,7 +256,7 @@ class JobJournalApp:
             ],
         )
 
-        def _nav_item(label: str, icon: str, key: Literal["applications", "experiences", "profile"]) -> ft.Container:
+        def _nav_item(label: str, icon: str, key: Literal["applications", "experiences", "profile", "settings"]) -> ft.Container:
             active = self.active_tab == key
             return ft.Container(
                 bgcolor=ACCENT if active else "transparent",
@@ -169,34 +278,6 @@ class JobJournalApp:
                 ),
             )
 
-        ai_ready = self.state.has_api_key()
-        ai_label = f"{'Local' if self.state.llm_provider == 'local' else 'AI'} ready" if ai_ready else "Local only"
-        doc_count = len(self.state.mem.docs)
-        app_count = len(self.state.store.applications)
-
-        footer = ft.Container(
-            border=ft.Border.only(top=ft.BorderSide(1, BORDER)),
-            padding=ft.Padding.only(top=14, left=6, right=6),
-            content=ft.Column(
-                spacing=6,
-                controls=[
-                    ft.Row(
-                        spacing=7,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[
-                            status_dot(ai_ready),
-                            ft.Text(ai_label, size=11.5, color=TEXT_SECONDARY, weight=ft.FontWeight.W_500),
-                        ],
-                    ),
-                    ft.Text(
-                        f"{doc_count} experience{'s' if doc_count != 1 else ''} · {app_count} app{'s' if app_count != 1 else ''}",
-                        size=11,
-                        color=TEXT_MUTED,
-                    ),
-                ],
-            ),
-        )
-
         return ft.Container(
             width=215,
             bgcolor=BG_SIDEBAR,
@@ -204,23 +285,18 @@ class JobJournalApp:
             padding=ft.Padding.symmetric(horizontal=14, vertical=22),
             content=ft.Column(
                 expand=True,
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                spacing=24,
                 controls=[
+                    ft.Container(padding=ft.Padding.only(left=6), content=logo),
                     ft.Column(
-                        spacing=24,
+                        spacing=6,
                         controls=[
-                            ft.Container(padding=ft.Padding.only(left=6), content=logo),
-                            ft.Column(
-                                spacing=6,
-                                controls=[
-                                    _nav_item("Applications", ft.Icons.VIEW_KANBAN_OUTLINED, "applications"),
-                                    _nav_item("Experiences", ft.Icons.WORK_OUTLINE, "experiences"),
-                                    _nav_item("Profile", ft.Icons.PERSON_OUTLINE, "profile"),
-                                ],
-                            ),
+                            _nav_item("Applications", ft.Icons.VIEW_KANBAN_OUTLINED, "applications"),
+                            _nav_item("Experiences", ft.Icons.WORK_OUTLINE, "experiences"),
+                            _nav_item("Profile", ft.Icons.PERSON_OUTLINE, "profile"),
+                            _nav_item("Settings", ft.Icons.SETTINGS_OUTLINED, "settings"),
                         ],
                     ),
-                    footer,
                 ],
             ),
         )
@@ -236,8 +312,14 @@ class JobJournalApp:
         elif self.active_tab == "experiences":
             content = self.experiences_view.build()
             overlays = self.experiences_view.get_overlays()
-        else:
+            if self.experiences_view.fullscreen and not overlays:
+                self.root.content = content
+                return
+        elif self.active_tab == "profile":
             content = self.profile_view.build()
+            overlays = []
+        else:
+            content = self.settings_view.build()
             overlays = []
 
         main_row = ft.Row(
