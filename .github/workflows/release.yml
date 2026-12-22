@@ -67,7 +67,12 @@ jobs:
             cp assets/square_logo.png assets/icon.png
           fi
 
+      - name: Build macos bundle
+        if: matrix.platform == 'macos'
+        run: flet build macos --yes --arch arm64 --project "Job Journal"
+
       - name: Build ${{ matrix.platform }} bundle
+        if: matrix.platform != 'macos'
         run: flet build ${{ matrix.platform }} --yes --project "Job Journal"
 
       - name: Package macOS DMG (ad-hoc signed)
@@ -120,7 +125,7 @@ jobs:
           files: dist/*
           body: |
             ## Downloads
-            - **macOS:** `JobJournal-macOS.dmg` (drag **Job Journal** into Applications)
+            - **macOS (Apple Silicon / arm64):** `JobJournal-macOS.dmg` (drag **Job Journal** into Applications)
             - **Windows:** `JobJournal-Windows.zip` (unzip and run `Job Journal.exe`)
             - **Linux:** `JobJournal-Linux.tar.gz` (extract and run the binary)
 
