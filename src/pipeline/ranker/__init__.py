@@ -1,10 +1,18 @@
-""" Submodule to rank experiences in memory in relation to parsed description """
+"""Submodule to rank experiences in memory in relation to parsed description."""
 
-from .models import RankedExp, RankedBullet
-from .ranker import Ranker
+from __future__ import annotations
 
-__ALL__ = [
+from .models import RankedBullet, RankedExp
+
+__all__ = [
     "RankedExp",
-    "RankedBullet"
-    "Ranker"
+    "RankedBullet",
+    "Ranker",
 ]
+
+
+def __getattr__(name: str):
+    if name == "Ranker":
+        from .ranker import Ranker
+        return Ranker
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

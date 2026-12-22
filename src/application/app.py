@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Callable, Literal, Optional
 
 import flet as ft
@@ -26,6 +27,7 @@ from .views.settings import SettingsView
 logger = logging.getLogger(__name__)
 
 TabKey = Literal["applications", "experiences", "profile", "settings"]
+ASSETS_DIR = Path(__file__).resolve().parents[2] / "assets"
 
 
 class JobJournalApp:
@@ -99,7 +101,7 @@ class JobJournalApp:
         try:
             self.page.update()
         except Exception as exc:
-            logger.debug("page.update skipped: %s", exc)
+            logger.warning("page.update failed: %s", exc)
 
     def show_snack(
         self,
@@ -236,26 +238,10 @@ class JobJournalApp:
         self.safe_update()
 
     def _build_sidebar(self) -> ft.Control:
-        logo = ft.Row(
-            spacing=10,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            controls=[
-                ft.Container(
-                    width=34,
-                    height=34,
-                    border_radius=RADIUS_SM,
-                    bgcolor=ACCENT,
-                    alignment=ft.Alignment(0, 0),
-                    content=ft.Text("J", size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF"),
-                ),
-                ft.Column(
-                    spacing=0,
-                    controls=[
-                        ft.Text("Job", size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY, height=1.05),
-                        ft.Text("Journal", size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY, height=1.05),
-                    ],
-                ),
-            ],
+        logo = ft.Image(
+            src="full_logo.png",
+            width=116,
+            fit=ft.BoxFit.CONTAIN,
         )
 
         def _nav_item(label: str, icon: str, key: TabKey) -> ft.Container:
@@ -337,4 +323,4 @@ def main(page: ft.Page) -> None:
 
 
 def run() -> None:
-    ft.run(main)
+    ft.run(main, assets_dir=str(ASSETS_DIR))

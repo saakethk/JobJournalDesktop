@@ -152,7 +152,9 @@ class MemoryStore:
             category_path=folder,
             parent_id=parent_id,
         )
-        self._sync_cache()
+        updated = self._mem.docs.get(exp_id)
+        if updated is not None:
+            self.docs[exp_id] = _convert_exp_doc(updated)
         return path
 
     def delete_exp(self, exp_id: str) -> bool:
@@ -207,8 +209,8 @@ class MemoryStore:
         for event in self._mem.authenticate_github():
             if isinstance(event, GhDeviceCodeRes):
                 yield DeviceCodeRes(
-                    user_code=event.user_code,
-                    verification_uri=event.verification_uri,
+                    user_code=str(event.user_code),
+                    verification_uri=str(event.verification_uri),
                 )
             else:
                 yield event

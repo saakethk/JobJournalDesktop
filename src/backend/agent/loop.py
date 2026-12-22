@@ -61,6 +61,29 @@ def _extract_text(content: Any) -> str:
     return str(content or "").strip()
 
 
+def _summarize_doc_outline(mode: DocumentMode, doc: dict[str, Any]) -> str:
+    """Compact structural outline sent on turn 1 instead of duplicating the full JSON."""
+    if mode == "resume":
+        lines = [f"Header: {doc.get('header', {}).get('name', '')}"]
+        for sec in doc.get("sections", []):
+            items = sec.get("items", [])
+            summary = ", ".join(
+                f"{item.get('id') or item.get('title')} ({len(item.get('bullets', []))} bullets)"
+                if item.get("_kind") == "ExpItem"
+                else str(item.get("id") or item.get("title"))
+                for item in items
+            )
+            lines.append(f"- {sec.get('title')}: {summary or '(empty)'}")
+        return "\n".join(lines)
+
+    paras = doc.get("paras", [])
+    lines = [f"Header: {doc.get('header', {}).get('name', '')}", f"Paragraphs ({len(paras)}):"]
+    for idx, para in enumerate(paras):
+        preview = " ".join(str(para).split())[:90]
+        lines.append(f"  [{idx}] {preview}")
+    return "\n".join(lines)
+
+
 class DocumentAgent:
     """Agent that searches the user's experiences and edits documents via tool calls."""
 
@@ -123,8 +146,8 @@ class DocumentAgent:
                 HumanMessage(
                     content=(
                         f"User request: {instruction}\n\n"
-                        f"Current {mode.replace('_', ' ')} JSON:\n"
-                        f"{json.dumps(working_doc, ensure_ascii=False)}"
+                        f"Current {mode.replace('_', ' ')} outline (call get_current_document for full text):\n"
+                        f"{_summarize_doc_outline(mode, working_doc)}"
                     )
                 )
             )

@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from .agent import AgentProtocol, AgentReply, DocumentAgent
 from .export import export_docx as _export_docx, export_pdf as _export_pdf, reveal_in_finder as _reveal_in_finder
-from .llm import DocumentGenerator, KeywordRanker, LLMClient
+from .llm import DocumentGenerator, LLMRanker, LLMClient
 from .storage import (
     DEFAULT_APPS_PATH,
     DEFAULT_AUTH_PATH,
@@ -53,7 +53,7 @@ class JobJournalAPI:
         self.memory = MemoryStore(root_dir=exp_dir, auth_checkpoint_path=self.auth_path)
         self.applications = ApplicationStore(apps_path)
         self.llm = LLMClient(self.settings_store)
-        self.ranker = KeywordRanker()
+        self.ranker = LLMRanker(self.llm)
         self.generator = DocumentGenerator(self.llm, self.ranker)
         self._agent: AgentProtocol = DocumentAgent(self.llm, lambda: self.memory)
 
@@ -260,6 +260,7 @@ class JobJournalAPI:
 
     def save_ai_settings(self, base_url: str, model_name: str, api_key: str) -> None:
         self.llm.save_settings(base_url, model_name, api_key)
+        self.ranker.reset_clients()
         self.generator.reset_clients()
 
     def is_local_endpoint(self, base_url: Optional[str] = None) -> bool:

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import tempfile
 from typing import Any, Optional
 from collections.abc import Generator
 
@@ -186,7 +187,8 @@ class Memory:
             meta_obj = Meta(raw_meta)
         formatted = self._format_exp_markdown(meta_obj, content)
 
-        if exp_id in self.doc_paths:
+        is_new = exp_id not in self.doc_paths
+        if not is_new:
             target_file = self.doc_paths[exp_id]
         elif parent_id and parent_id in self.doc_paths:
             target_file = self.doc_paths[parent_id].parent / exp_id / "main.md"
@@ -194,11 +196,26 @@ class Memory:
             folder = (category_path or meta_obj.type).strip("/")
             target_file = self.root_dir / folder / exp_id / "main.md"
 
-        target_file.parent.mkdir(parents=True, exist_ok=True)
-        target_file.write_text(formatted, encoding="utf-8")
-
+        self._atomic_write_text(target_file, formatted)
         self._touch_meta_updated()
-        self.reload()
+
+        doc = ExpDoc(exp_id, formatted)
+        old_doc = self.docs.get(exp_id)
+        if old_doc is not None and old_doc.metadata.type != doc.metadata.type:
+            old_list = self.type_graph.get(old_doc.metadata.type, [])
+            if exp_id in old_list:
+                old_list.remove(exp_id)
+        self.docs[exp_id] = doc
+        self.doc_paths[exp_id] = target_file
+        type_list = self.type_graph.setdefault(doc.metadata.type, [])
+        if exp_id not in type_list:
+            type_list.append(exp_id)
+
+        if is_new:
+            parent_key = parent_id if (parent_id and parent_id in self.doc_paths) else target_file.parent.parent.name
+            self.child_graph[exp_id] = parent_key
+            self.parent_graph.setdefault(parent_key, []).append(exp_id)
+
         return target_file
 
     def delete_exp(self, exp_id: str) -> bool:
@@ -278,12 +295,29 @@ class Memory:
         frontmatter = "\n".join(frontmatter_lines)
         return f"---\n{frontmatter}\n---\n\n{content.strip()}\n"
 
+    @staticmethod
+    def _atomic_write_text(path: Path, content: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp_name, path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
     def _touch_meta_updated(self) -> None:
         meta_path = self.root_dir / "meta.json"
         if meta_path.exists():
             meta_data = json.loads(meta_path.read_text(encoding="utf-8"))
             meta_data["date_updated"] = str(datetime.now())
-            meta_path.write_text(json.dumps(meta_data, indent=4), encoding="utf-8")
+            self._atomic_write_text(meta_path, json.dumps(meta_data, indent=4))
             self.reserved_file_info["meta.json"] = meta_data
 
     def __parse_special_file(self, file) -> None:

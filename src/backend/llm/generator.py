@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 import logging
 import re
@@ -39,7 +40,7 @@ from ..types import (
     SkillItem,
 )
 from .client import LLMClient
-from .ranker import KeywordRanker
+from .ranker import LLMRanker
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,7 @@ def _to_backend_resume(res: PipeResume) -> Resume:
 class DocumentGenerator:
     """Parses job postings and generates tailored resumes and cover letters."""
 
-    def __init__(self, llm: LLMClient, ranker: KeywordRanker):
+    def __init__(self, llm: LLMClient, ranker: LLMRanker):
         self._llm = llm
         self._ranker = ranker
         self._ingest: Optional[Ingest] = None
@@ -329,16 +330,19 @@ class DocumentGenerator:
         if use_ai and self._llm.has_api_key():
             try:
                 writer = self._get_writer()
-                _emit(on_progress, "Building header & education...")
+                _emit(on_progress, "Building header & drafting sections in parallel...")
                 header = create_header(raw_mem)
-                edu = create_section(name="Education", category="education", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_courses=10)
-                skills = create_section(name="Skills", category="skills", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_skills=10)
-                _emit(on_progress, "Tailoring experience bullets...")
-                work = create_section(name="Experience", category="work", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_bullets=5, max_items=6)
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    edu_fut = pool.submit(create_section, name="Education", category="education", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_courses=10)
+                    skills_fut = pool.submit(create_section, name="Skills", category="skills", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_skills=10)
+                    work_fut = pool.submit(create_section, name="Experience", category="work", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_bullets=5, max_items=6)
+                    ecs_fut = pool.submit(create_section, name="Extracurriculars", category="extracurricular", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_bullets=4, max_items=4)
+                    edu = edu_fut.result()
+                    skills = skills_fut.result()
+                    work = work_fut.result()
+                    ecs = ecs_fut.result()
                 _emit(on_progress, "Summarizing relevant projects...")
                 projs = create_section(name="Projects", category="project", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, excluded_ids={item.id for item in work.items} if work else set(), max_items=6)
-                _emit(on_progress, "Finalizing extracurriculars...")
-                ecs = create_section(name="Extracurriculars", category="extracurricular", desc=desc, mem=raw_mem, ranker=self._ranker, writer=writer, max_bullets=4, max_items=4)
                 pipe_resume = PipeResume(
                     header=header,
                     sections=[s for s in (edu, skills, work, projs, ecs) if s and s.items],

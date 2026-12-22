@@ -1,5 +1,6 @@
 {
   "llm_base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
   "llm_model_name": "gemini-2.5-flash",
-  "llm_api_key": ""
+  "llm_api_key": "",
+  "experiences_dir": "/Users/saakethkesireddy/Desktop/job_journal/resume_model/test"
 }

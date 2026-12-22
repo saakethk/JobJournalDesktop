@@ -1,7 +1,12 @@
-""" Submodule for running the full pipeline"""
+"""Submodule for running the full pipeline."""
 
-from .pipeline import Pipeline
+from __future__ import annotations
 
-__ALL__ = [
-    "Pipeline"
-]
+__all__ = ["Pipeline"]
+
+
+def __getattr__(name: str):
+    if name == "Pipeline":
+        from .pipeline import Pipeline
+        return Pipeline
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -8,9 +8,17 @@ from typing import Any, Optional
 
 from langchain_core.tools import BaseTool, tool
 
-from ...llm.ranker import tokenize
 from ...storage.memory import MemoryStore
 from ...types import ApplicationRecord
+
+
+def _norm_date(value: Optional[str], *, is_end: bool = False) -> str:
+    text = (value or "").strip()
+    if not text:
+        return "9999-12-31" if is_end else "0000-01-01"
+    if text.lower() == "present":
+        return "9999-12-31"
+    return text[:10]
 
 
 def find_section(doc: dict[str, Any], section_title: str) -> Optional[dict[str, Any]]:
@@ -40,41 +48,111 @@ def build_library_tools(
     """Read-only tools for querying experiences, profile/skills, job context, and active doc."""
 
     @tool
-    def search_experiences(query: str, exp_type: str = "") -> str:
-        """Search the user's experience library by keywords and optional type (work, project, course, education, extracurricular, team, personal education)."""
-        q_tokens = tokenize(query)
-        q_low = (query or "").strip().lower()
+    def search_experiences(
+        pattern: str = "",
+        field: str = "all",
+        exp_type: str = "",
+        start_date_after: str = "",
+        start_date_before: str = "",
+        end_date_after: str = "",
+        end_date_before: str = "",
+        parent_id: str = "",
+    ) -> str:
+        """Search experiences with a case-insensitive regex and optional metadata/date filters.
+
+        - pattern: regex matched against `field` (empty matches all filtered entries).
+        - field: all | title | content | company | location | degree | link | id.
+        - exp_type: work | project | course | education | extracurricular | team | personal education.
+        - start_date_after / start_date_before / end_date_after / end_date_before: ISO dates (e.g. '2025-01-01' or '2025-06'); 'Present' is treated as ongoing.
+        - parent_id: restrict to direct children of this experience id.
+        """
+        regex: Optional[re.Pattern[str]] = None
+        if pattern:
+            try:
+                regex = re.compile(pattern, flags=re.IGNORECASE)
+            except re.error as exc:
+                return f"Error: invalid regex '{pattern}': {exc}"
+
+        target_field = (field or "all").strip().lower()
+        valid_fields = {"all", "title", "content", "company", "location", "degree", "link", "id"}
+        if target_field not in valid_fields:
+            return f"Error: invalid field '{field}'. Choose one of: {', '.join(sorted(valid_fields))}."
+
         type_filter = (exp_type or "").strip().lower()
-        scored: list[tuple[float, dict[str, Any]]] = []
-        for doc in mem.docs.values():
-            if type_filter and doc.metadata.type.lower() != type_filter:
+        parent_filter = (parent_id or "").strip()
+        s_after = start_date_after.strip()
+        s_before = start_date_before.strip()
+        e_after = end_date_after.strip()
+        e_before = end_date_before.strip()
+
+        results: list[dict[str, Any]] = []
+        for doc in sorted(mem.docs.values(), key=lambda d: (d.metadata.start_date or "", d.metadata.title.lower()), reverse=True):
+            meta = doc.metadata
+            if type_filter and meta.type.lower() != type_filter:
                 continue
-            hay = f"{doc.metadata.title} {doc.metadata.company or ''} {doc.metadata.type} {doc.content}"
-            doc_tokens = tokenize(hay)
-            score = float(len(q_tokens & doc_tokens))
-            if q_low and q_low in hay.lower():
-                score += 3.0
-            if q_low and score == 0:
-                continue
+
             parent = mem.get_parent(doc.id)
-            snippet = re.sub(r"\s+", " ", doc.content).strip()[:220]
-            scored.append((
-                score,
-                {
-                    "id": doc.id,
-                    "type": doc.metadata.type,
-                    "title": doc.metadata.title,
-                    "company": doc.metadata.company,
-                    "dates": f"{doc.metadata.start_date} – {doc.metadata.end_date or 'Present'}",
-                    "parent_id": parent.id if parent else None,
-                    "snippet": snippet,
-                },
-            ))
-        scored.sort(key=lambda item: item[0], reverse=True)
-        results = [entry for _, entry in scored[:8]]
+            doc_parent_id = parent.id if parent else None
+            if parent_filter and doc_parent_id != parent_filter:
+                continue
+
+            s_val = _norm_date(meta.start_date, is_end=False)
+            e_val = _norm_date(meta.end_date, is_end=True)
+            if s_after and s_val < _norm_date(s_after, is_end=False):
+                continue
+            if s_before and s_val > _norm_date(s_before, is_end=False):
+                continue
+            if e_after and e_val < _norm_date(e_after, is_end=True):
+                continue
+            if e_before and e_val > _norm_date(e_before, is_end=True):
+                continue
+
+            if target_field == "title":
+                hay = meta.title or ""
+            elif target_field == "content":
+                hay = doc.content or ""
+            elif target_field == "company":
+                hay = meta.company or ""
+            elif target_field == "location":
+                hay = meta.location or ""
+            elif target_field == "degree":
+                hay = meta.degree or ""
+            elif target_field == "link":
+                hay = meta.link or ""
+            elif target_field == "id":
+                hay = doc.id
+            else:
+                hay = "\n".join(
+                    str(part)
+                    for part in (doc.id, meta.type, meta.title, meta.company, meta.location, meta.degree, meta.link, doc.content)
+                    if part
+                )
+
+            match_snippet = ""
+            if regex is not None:
+                m = regex.search(hay)
+                if not m:
+                    continue
+                start = max(0, m.start() - 80)
+                end = min(len(hay), m.end() + 140)
+                match_snippet = re.sub(r"\s+", " ", hay[start:end]).strip()
+            else:
+                match_snippet = re.sub(r"\s+", " ", doc.content).strip()[:220]
+
+            results.append({
+                "id": doc.id,
+                "type": meta.type,
+                "title": meta.title,
+                "company": meta.company,
+                "start_date": meta.start_date,
+                "end_date": meta.end_date or "Present",
+                "parent_id": doc_parent_id,
+                "snippet": match_snippet,
+            })
+
         if not results:
-            return f"No experiences matched '{query}'."
-        return json.dumps(results, ensure_ascii=False)
+            return "No experiences matched the search criteria."
+        return json.dumps(results[:20], ensure_ascii=False)
 
     @tool
     def list_experiences(exp_type: str = "") -> str:

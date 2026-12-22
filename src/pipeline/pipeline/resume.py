@@ -1,12 +1,15 @@
 """ Defines functions for generating a resume """
 
+from __future__ import annotations
+
 from datetime import date, datetime
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from ...memory import Memory, ExpDoc
 from ..writer import Writer, Bullet
-from ..ranker import Ranker
 from ..ingest import ParsedJobDesc
+if TYPE_CHECKING:
+    from ..ranker import Ranker
 from .models import (
     Header, Section,
     SkillItem, EducationItem,

@@ -1,29 +1,31 @@
-"""Zero-dependency lexical overlap ranker for experiences, bullets, and skills."""
+"""LLM-based relevance ranker driven by prompts in prompts/ranking/."""
 
 from __future__ import annotations
 
+import logging
 import re
+import threading
 from typing import Any, Optional
+
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import BaseModel, Field
 
 from ...memory.models import ExpDoc as MemExpDoc
 from ...pipeline.ingest import ParsedJobDesc
 from ...pipeline.writer import Bullet
+from ...utils import Prompt
+from .client import LLMClient
 
-STOPWORDS = frozenset({
-    "the", "and", "for", "with", "from", "that", "this", "have", "will", "your",
-    "you", "our", "are", "was", "were", "has", "had", "not", "but", "all", "any",
-    "can", "into", "about", "over", "more", "than", "such", "also", "using", "use",
-    "used", "work", "working", "experience", "strong", "ability", "skills", "skill",
-    "required", "preferred", "plus", "including", "related", "knowledge", "team",
-})
+logger = logging.getLogger(__name__)
 
 
-def tokenize(text: str) -> set[str]:
-    return {
-        tok
-        for tok in re.findall(r"[a-z0-9+#.]{2,}", (text or "").lower())
-        if tok not in STOPWORDS
-    }
+class _RankedEntry(BaseModel):
+    index: int = Field(description="0-based index of the candidate item")
+    score: float = Field(ge=0.0, le=1.0, description="Relevance score between 0.0 and 1.0")
+
+
+class _RankingResult(BaseModel):
+    rankings: list[_RankedEntry] = Field(description="Scores for every provided candidate index")
 
 
 class _ScoredItem:
@@ -32,23 +34,76 @@ class _ScoredItem:
             setattr(self, key, value)
 
 
-class KeywordRanker:
-    """Scores experiences, bullets, and skills by lexical overlap with a job description."""
+class LLMRanker:
+    """Ranks experiences, bullets, and skills using the configured LLM and ranking prompts."""
+
+    def __init__(self, llm: LLMClient):
+        self._llm = llm
+        self._chains: dict[str, Any] = {}
+        self._lock = threading.Lock()
+
+    def reset_clients(self) -> None:
+        with self._lock:
+            self._chains.clear()
+
+    def _get_chain(self, prompt_name: str) -> Any:
+        with self._lock:
+            if prompt_name not in self._chains:
+                prompt = ChatPromptTemplate.from_messages([
+                    ("system", Prompt.get(prompt_name)),
+                    (
+                        "human",
+                        "Target Role: {job_title}\n"
+                        "Company: {company}\n"
+                        "Job Requirements:\n{requirements}\n\n"
+                        "Candidates:\n{candidates}",
+                    ),
+                ])
+                self._chains[prompt_name] = prompt | self._llm.get_chat_model().with_structured_output(_RankingResult)
+            return self._chains[prompt_name]
+
+    def _score_items(
+        self,
+        prompt_name: str,
+        desc: ParsedJobDesc,
+        formatted_items: list[str],
+    ) -> list[tuple[int, float]]:
+        count = len(formatted_items)
+        if count == 0:
+            return []
+        if count == 1:
+            return [(0, 1.0)]
+        if not self._llm.has_api_key():
+            return [(i, 0.0) for i in range(count)]
+
+        numbered = "\n".join(f"[{i}] {text}" for i, text in enumerate(formatted_items))
+        reqs = "\n".join(f"- {r}" for r in desc.requirements) if desc.requirements else "(none listed)"
+        try:
+            result: _RankingResult = self._get_chain(prompt_name).invoke({
+                "job_title": desc.job_title or "Not specified",
+                "company": desc.company or "Not specified",
+                "requirements": reqs,
+                "candidates": numbered,
+            })
+        except Exception as exc:
+            logger.warning("LLM ranking failed for %s, preserving order: %s", prompt_name, exc)
+            return [(i, 0.0) for i in range(count)]
+
+        scores: dict[int, float] = {}
+        for entry in result.rankings:
+            if 0 <= entry.index < count and entry.index not in scores:
+                scores[entry.index] = float(entry.score)
+        for i in range(count):
+            scores.setdefault(i, 0.0)
+
+        return sorted(scores.items(), key=lambda pair: pair[1], reverse=True)
 
     @staticmethod
-    def _query_terms(desc: ParsedJobDesc) -> tuple[set[str], str]:
-        raw = " ".join([desc.job_title, desc.company, *desc.requirements])
-        return tokenize(raw), raw.lower()
-
-    @staticmethod
-    def _score(query_tokens: set[str], query_raw: str, text: str) -> float:
-        if not query_tokens:
-            return 0.0
-        doc_tokens = tokenize(text)
-        overlap = len(query_tokens & doc_tokens)
-        low = (text or "").strip().lower()
-        bonus = 1.5 if (low and len(low) <= 24 and low in query_raw) else 0.0
-        return float(overlap) + bonus
+    def _format_exp(exp: MemExpDoc) -> str:
+        company = getattr(exp.metadata, "company", "") or ""
+        head = f"{exp.metadata.title} ({company})" if company else exp.metadata.title
+        body = re.sub(r"\s+", " ", exp.content).strip()[:600]
+        return f"{head}: {body}" if body else head
 
     def rank_exps(
         self,
@@ -58,19 +113,8 @@ class KeywordRanker:
     ) -> list[_ScoredItem]:
         if not experiences:
             return []
-        q_tokens, q_raw = self._query_terms(desc)
-        ranked = [
-            _ScoredItem(
-                exp=exp,
-                score=self._score(
-                    q_tokens,
-                    q_raw,
-                    f"{exp.metadata.title} {getattr(exp.metadata, 'company', '')} {exp.content}",
-                ),
-            )
-            for exp in experiences
-        ]
-        ranked.sort(key=lambda r: r.score, reverse=True)
+        ordered = self._score_items("exp_ranker", desc, [self._format_exp(e) for e in experiences])
+        ranked = [_ScoredItem(exp=experiences[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked
 
     def rank_bullets(
@@ -81,12 +125,8 @@ class KeywordRanker:
     ) -> list[_ScoredItem]:
         if not bullets:
             return []
-        q_tokens, q_raw = self._query_terms(desc)
-        ranked = [
-            _ScoredItem(bullet=b, score=self._score(q_tokens, q_raw, b.bullet))
-            for b in bullets
-        ]
-        ranked.sort(key=lambda r: r.score, reverse=True)
+        ordered = self._score_items("bullet_ranker", desc, [b.bullet for b in bullets])
+        ranked = [_ScoredItem(bullet=bullets[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked
 
     def rank_skills(
@@ -97,10 +137,6 @@ class KeywordRanker:
     ) -> list[_ScoredItem]:
         if not skills:
             return []
-        q_tokens, q_raw = self._query_terms(desc)
-        ranked = [
-            _ScoredItem(skill=s, score=self._score(q_tokens, q_raw, s))
-            for s in skills
-        ]
-        ranked.sort(key=lambda r: r.score, reverse=True)
+        ordered = self._score_items("skill_ranker", desc, list(skills))
+        ranked = [_ScoredItem(skill=skills[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked
