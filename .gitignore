@@ -8,4 +8,3 @@ output/
 *.dmg
 .DS_Store
 data/*
-settings.json
