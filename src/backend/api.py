@@ -6,11 +6,27 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any, Optional
 
-from .agent import AgentProtocol, AgentReply, DocumentAgent
-from .codecs import slugify
+from .ai import (
+    LLMClient,
+    LLMRanker,
+    ParsedJobDesc,
+    generate_cover_letter_doc,
+    parse_job_description as _parse_jd,
+    run_resume_graph,
+)
+from .ai.agent import AgentProtocol, AgentReply, DocumentAgent
+from .codecs import extract_resume_exp_ids, slugify
+from .errors import AIConfigError, AIError
 from .export import export_docx as _export_docx, export_pdf as _export_pdf, reveal_in_finder as _reveal_in_finder
-from .llm import DocumentGenerator, LLMRanker, LLMClient
-from .storage.memory import validate_experiences_dir
+from .models import (
+    ApplicationRecord,
+    CoverLetter,
+    DocumentMode,
+    ExpDoc,
+    ProgressCallback,
+    Resume,
+    UpdateRepoResult,
+)
 from .storage import (
     DEFAULT_APPS_PATH,
     DEFAULT_AUTH_PATH,
@@ -21,19 +37,11 @@ from .storage import (
     MemoryStore,
     SettingsStore,
 )
-from .types import (
-    ApplicationRecord,
-    CoverLetter,
-    DocumentMode,
-    ExpDoc,
-    ProgressCallback,
-    Resume,
-    UpdateRepoResult,
-)
+from .storage.memory import validate_experiences_dir
 
 
 class JobJournalAPI:
-    """Flat API surface composing storage, LLM generation, agent editing, and exports."""
+    """Flat API surface composing storage, AI generation, agent editing, and exports."""
 
     def __init__(
         self,
@@ -57,9 +65,8 @@ class JobJournalAPI:
             if not self._is_default_dir or str(exp_dir) != str(Path("experiences").resolve()):
                 self.memory.init_experiences()
         self.applications = ApplicationStore(apps_path)
-        self.llm = LLMClient(self.settings_store)
+        self.llm = LLMClient(settings_store=self.settings_store)
         self.ranker = LLMRanker(self.llm)
-        self.generator = DocumentGenerator(self.llm, self.ranker)
         self._agent: AgentProtocol = DocumentAgent(self.llm, lambda: self.memory)
 
     def get_profile(self) -> dict[str, Any]:
@@ -161,12 +168,49 @@ class JobJournalAPI:
     def delete_application(self, app_id: str) -> None:
         self.applications.delete(app_id)
 
+    def _ensure_parsed_jd(
+        self,
+        app: ApplicationRecord,
+        on_progress: ProgressCallback = None,
+    ) -> ParsedJobDesc:
+        if isinstance(app.parsed_job_desc, dict) and app.parsed_job_desc.get("requirements"):
+            try:
+                return ParsedJobDesc.model_validate(app.parsed_job_desc)
+            except Exception:
+                pass
+        company, role, _, parsed_dict, _ = self.parse_job_description(
+            app.job_description or f"{app.role}\n{app.company}",
+            on_progress=on_progress,
+        )
+        if parsed_dict:
+            app.parsed_job_desc = parsed_dict
+        if company and not app.company:
+            app.company = company
+        if role and not app.role:
+            app.role = role
+        if parsed_dict:
+            return ParsedJobDesc.model_validate(parsed_dict)
+        return ParsedJobDesc(job_title=app.role, company=app.company, requirements=[])
+
     def parse_job_description(
         self,
         text: str,
         on_progress: ProgressCallback = None,
     ) -> tuple[str, str, str, Optional[dict[str, Any]], bool]:
-        return self.generator.parse_job_description(text, on_progress=on_progress)
+        raw = (text or "").strip()
+        if not raw:
+            return "", "", "", None, False
+        if not self.llm.has_api_key():
+            raise AIConfigError("Connect an AI model in Settings before parsing a job posting.")
+        if on_progress is not None:
+            on_progress("Parsing job posting with AI...")
+        try:
+            company, role, deadline, parsed = _parse_jd(self.llm, raw)
+            return company, role, deadline, parsed.model_dump(mode="json"), True
+        except AIError:
+            raise
+        except Exception as exc:
+            raise AIError(f"Job posting parsing failed: {exc}") from exc
 
     def generate_resume(
         self,
@@ -174,7 +218,24 @@ class JobJournalAPI:
         on_progress: ProgressCallback = None,
         use_ai: bool = True,
     ) -> tuple[Resume, str, bool]:
-        return self.generator.generate_resume(app, self.memory, self.applications, on_progress=on_progress, use_ai=use_ai)
+        if not self.memory.docs:
+            raise ValueError("Your experiences folder is empty. Add experiences before generating a resume.")
+        if not self.llm.has_api_key():
+            raise AIConfigError("Connect an AI model in Settings before generating a resume.")
+
+        desc = self._ensure_parsed_jd(app, on_progress)
+        resume = run_resume_graph(
+            self.llm,
+            self.ranker,
+            self.memory.raw,
+            desc,
+            on_progress=on_progress,
+            max_concurrency=2,
+            recursion_limit=10,
+        )
+        app.resume = resume.to_dict()
+        self.applications.update(app)
+        return resume, f"Generated tailored resume for {app.company or app.role}.", True
 
     def generate_cover_letter(
         self,
@@ -182,7 +243,32 @@ class JobJournalAPI:
         on_progress: ProgressCallback = None,
         use_ai: bool = True,
     ) -> tuple[CoverLetter, str, bool]:
-        return self.generator.generate_cover_letter(app, self.memory, self.applications, on_progress=on_progress, use_ai=use_ai)
+        if not self.memory.docs:
+            raise ValueError("Your experiences folder is empty. Add experiences before generating a cover letter.")
+        if not self.llm.has_api_key():
+            raise AIConfigError("Connect an AI model in Settings before generating a cover letter.")
+
+        desc = self._ensure_parsed_jd(app, on_progress)
+        raw_mem = self.memory.raw
+        exp_ids = extract_resume_exp_ids(app.resume)
+        collected: set[str] = set()
+        if exp_ids:
+            for exp_id in exp_ids:
+                if exp_id in raw_mem.docs:
+                    collected.add(exp_id)
+                for ch in raw_mem.get_children(exp_id):
+                    collected.add(ch.id)
+        if not collected:
+            top_ranked = self.ranker.rank_exps(desc, list(raw_mem.docs.values()), top_k=6)
+            collected.update(r.exp.id for r in top_ranked)
+        relevant_docs = [raw_mem.docs[eid] for eid in collected if eid in raw_mem.docs]
+
+        if on_progress is not None:
+            on_progress("Drafting tailored cover letter...")
+        cl = generate_cover_letter_doc(self.llm, desc, raw_mem, relevant_docs)
+        app.cover_letter = cl.to_dict()
+        self.applications.update(app)
+        return cl, f"Drafted tailored cover letter for {app.company or app.role}.", True
 
     @property
     def agent(self) -> AgentProtocol:
@@ -279,7 +365,6 @@ class JobJournalAPI:
     def save_ai_settings(self, base_url: str, model_name: str, api_key: str) -> None:
         self.llm.save_settings(base_url, model_name, api_key)
         self.ranker.reset_clients()
-        self.generator.reset_clients()
 
     def is_local_endpoint(self, base_url: Optional[str] = None) -> bool:
         return self.llm.is_local_endpoint(base_url)
@@ -295,7 +380,7 @@ class JobJournalAPI:
         if not self.llm.has_api_key():
             return
         try:
-            self.llm.get_chat_model()
+            self.llm._get_chat_model()
         except Exception:
             pass
 

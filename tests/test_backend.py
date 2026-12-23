@@ -1,0 +1,439 @@
+"""Backend characterization and unit tests (no live LLM calls or real user data)."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import MagicMock, patch
+
+from pydantic import SecretStr
+
+from src.backend.ai.agent import DocumentAgent
+from src.backend.ai.agent.resume_ops import (
+    AddExperienceBullet,
+    RemoveExperienceBullet,
+    ReorderSections,
+    UpdateExperienceBullet,
+    UpdateSkills,
+)
+from src.backend.ai.agent.letter_ops import InsertParagraph, RemoveParagraph, UpdateParagraph
+from src.backend.ai.client import LLMClient, ModelConfig
+from src.backend.ai.graph import run_resume_graph
+from src.backend.ai.ranker import LLMRanker
+from src.backend.ai.schemas import Bullet, BulletsOutput, ParsedJobDesc, RankedEntry, RankingOutput, SummaryOutput
+from src.backend.api import JobJournalAPI
+from src.backend.errors import AIConfigError, AIError, AIRateLimitError
+from src.backend.models import (
+    ApplicationRecord,
+    CoverLetter,
+    EducationItem,
+    ExpDoc,
+    ExpItem,
+    ExpMeta,
+    Header,
+    ProjectItem,
+    Resume,
+    Section,
+    SkillItem,
+)
+from src.backend.storage.applications import ApplicationStore
+from src.backend.storage.secrets import SecretStore
+from src.backend.storage.settings import SettingsStore
+
+
+class _FakeKeyring:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.data: dict[tuple[str, str], str] = {}
+        self.fail = fail
+
+    def get_password(self, service_name: str, username: str) -> str | None:
+        if self.fail:
+            raise RuntimeError("no keyring")
+        return self.data.get((service_name, username))
+
+    def set_password(self, service_name: str, username: str, password: str) -> None:
+        if self.fail:
+            raise RuntimeError("no keyring")
+        self.data[(service_name, username)] = password
+
+    def delete_password(self, service_name: str, username: str) -> None:
+        if self.fail:
+            raise RuntimeError("no keyring")
+        self.data.pop((service_name, username), None)
+
+
+class _FakeRawMem:
+    def __init__(self, docs: dict[str, ExpDoc], children: dict[str, list[ExpDoc]] | None = None):
+        self.docs = docs
+        self._children = children or {}
+        self._parents: dict[str, ExpDoc] = {}
+        for pid, ch_list in self._children.items():
+            for ch in ch_list:
+                self._parents[ch.id] = docs[pid]
+
+    def get_reserved(self, name: str):
+        if name == "profile":
+            return {"first_name": "Jane", "last_name": "Doe"}
+        if name == "links":
+            return {"type": "links", "GitHub": "https://github.com/janedoe"}
+        if name == "skills":
+            return {"type": "skills", "Languages": ["Python", "SQL"]}
+        return {}
+
+    def get_category(self, category: str) -> list[ExpDoc]:
+        return [d for d in self.docs.values() if d.metadata.type == category]
+
+    def get_children(self, exp_id: str) -> list[ExpDoc]:
+        return self._children.get(exp_id, [])
+
+    def get_parent(self, exp_id: str):
+        return self._parents.get(exp_id)
+
+
+class TestModelsAndPersistence(unittest.TestCase):
+    def test_application_round_trip_preserves_unknown_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            json_path = Path(tmp) / "apps.json"
+            raw = [
+                {
+                    "id": "app_1",
+                    "company": "Acme",
+                    "role": "SWE",
+                    "stage": "Saved",
+                    "custom_future_field": {"nested": True},
+                }
+            ]
+            json_path.write_text(json.dumps(raw), encoding="utf-8")
+
+            store = ApplicationStore(json_path)
+            self.assertEqual(store.path, json_path.with_suffix(".db"))
+            self.assertTrue(store.path.exists())
+            self.assertEqual(len(store.applications), 1)
+
+            rec = store.applications[0]
+            rec.stage = "Applied"
+            store.update(rec)
+
+            reloaded = ApplicationStore(store.path)
+            self.assertEqual(len(reloaded.applications), 1)
+            self.assertEqual(reloaded.applications[0].stage, "Applied")
+            self.assertEqual(
+                reloaded.applications[0].model_dump()["custom_future_field"],
+                {"nested": True},
+            )
+
+            reloaded.add(ApplicationRecord(id="app_2", company="Beta", role="ML"))
+            self.assertEqual([a.id for a in ApplicationStore(store.path).applications], ["app_2", "app_1"])
+
+            reloaded.delete("app_1")
+            self.assertEqual([a.id for a in ApplicationStore(store.path).applications], ["app_2"])
+
+    def test_settings_migrates_api_key_to_keychain_and_never_writes_plaintext(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "settings.json"
+            path.write_text(
+                json.dumps({"llm_base_url": "https://api.example.com/v1", "llm_model_name": "m1", "llm_api_key": "sk-test"}),
+                encoding="utf-8",
+            )
+            fake_kr = _FakeKeyring()
+            store = SettingsStore(path, secrets=SecretStore(backend=fake_kr))
+
+            cfg = store.load()
+            self.assertNotIn("llm_api_key", cfg)
+            self.assertEqual(store.get_secret("llm_api_key"), "sk-test")
+            on_disk = json.loads(path.read_text(encoding="utf-8"))
+            self.assertNotIn("llm_api_key", on_disk)
+
+            # Failing keyring must NOT fall back to plaintext on disk.
+            fail_path = Path(tmp) / "settings_fail.json"
+            fail_store = SettingsStore(fail_path, secrets=SecretStore(backend=_FakeKeyring(fail=True)))
+            fail_store.update({"llm_base_url": "https://api.example.com/v1", "llm_api_key": "sk-session"})
+            self.assertEqual(fail_store.get_secret("llm_api_key"), "sk-session")
+            self.assertNotIn("llm_api_key", json.loads(fail_path.read_text(encoding="utf-8")))
+
+    def test_resume_infers_missing_kind_and_serializes_plain_json(self) -> None:
+        legacy = {
+            "header": {"name": "Jane Doe", "links": {"Site": "https://example.com"}},
+            "sections": [
+                {
+                    "title": "Experience",
+                    "items": [
+                        {
+                            "id": "exp_1",
+                            "title": "Engineer",
+                            "company": "Acme",
+                            "location": "Remote",
+                            "start_date": "2024-01",
+                            "end_date": "Present",
+                            "bullets": ["Built APIs"],
+                        }
+                    ],
+                },
+                {
+                    "title": "Skills",
+                    "items": [{"title": "Languages", "items": ["Python"]}],
+                },
+            ],
+        }
+        resume = Resume.model_validate(legacy)
+        dumped = resume.to_dict()
+        self.assertEqual(dumped["sections"][0]["items"][0]["_kind"], "ExpItem")
+        self.assertEqual(dumped["sections"][1]["items"][0]["_kind"], "SkillItem")
+        self.assertIsInstance(dumped["header"]["links"]["Site"], str)
+
+    def test_api_layering_has_no_flet_or_application_imports(self) -> None:
+        backend_dir = Path("src/backend")
+        for py_file in backend_dir.rglob("*.py"):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertFalse(alias.name.startswith("flet"), f"flet import in {py_file}")
+                        self.assertFalse(alias.name.startswith("src.application"), f"application import in {py_file}")
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    self.assertFalse(node.module.startswith("flet"), f"flet import in {py_file}")
+                    self.assertFalse(node.module.startswith("src.application"), f"application import in {py_file}")
+
+
+class TestEditOpsImmutability(unittest.TestCase):
+    def _sample_resume(self) -> Resume:
+        return Resume(
+            header=Header(name="Jane Doe", links={}),
+            sections=[
+                Section(
+                    title="Experience",
+                    items=[
+                        ExpItem(
+                            id="exp_1",
+                            title="SWE",
+                            company="Acme",
+                            location="NYC",
+                            start_date="2024-01",
+                            end_date="Present",
+                            bullets=["Original bullet"],
+                        )
+                    ],
+                ),
+                Section(title="Skills", items=[SkillItem(title="Languages", items=["Python"])]),
+            ],
+        )
+
+    def test_resume_ops_do_not_mutate_input(self) -> None:
+        orig = self._sample_resume()
+        updated = UpdateExperienceBullet(
+            section_title="Experience",
+            item_id="exp_1",
+            bullet_index=0,
+            new_text="Updated bullet",
+        ).apply(orig)
+        self.assertEqual(orig.sections[0].items[0].bullets[0], "Original bullet")
+        self.assertEqual(updated.sections[0].items[0].bullets[0], "Updated bullet")
+
+        added = AddExperienceBullet(section_title="Experience", item_id="exp_1", text="Second").apply(updated)
+        self.assertEqual(len(updated.sections[0].items[0].bullets), 1)
+        self.assertEqual(len(added.sections[0].items[0].bullets), 2)
+
+        removed = RemoveExperienceBullet(section_title="Experience", item_id="exp_1", bullet_index=0).apply(added)
+        self.assertEqual(removed.sections[0].items[0].bullets, ["Second"])
+
+        reordered = ReorderSections(section_titles=["Skills", "Experience"]).apply(orig)
+        self.assertEqual([s.title for s in reordered.sections], ["Skills", "Experience"])
+        self.assertEqual([s.title for s in orig.sections], ["Experience", "Skills"])
+
+        skills_up = UpdateSkills(category="Languages", items=["Python", "Go"]).apply(orig)
+        self.assertEqual(orig.sections[1].items[0].items, ["Python"])
+        self.assertEqual(skills_up.sections[1].items[0].items, ["Python", "Go"])
+
+    def test_letter_ops_do_not_mutate_input(self) -> None:
+        orig = CoverLetter(header=Header(name="Jane Doe"), paras=["Dear Hiring Manager,", "Body."])
+        updated = UpdateParagraph(index=1, text="Updated body.").apply(orig)
+        self.assertEqual(orig.paras[1], "Body.")
+        self.assertEqual(updated.paras[1], "Updated body.")
+
+        inserted = InsertParagraph(index=1, text="Intro.").apply(updated)
+        self.assertEqual(len(inserted.paras), 3)
+        self.assertEqual(len(updated.paras), 2)
+
+        removed = RemoveParagraph(index=1).apply(inserted)
+        self.assertEqual(removed.paras, ["Dear Hiring Manager,", "Updated body."])
+
+
+class TestLLMClientAndAgent(unittest.TestCase):
+    def test_env_api_key_is_ignored(self) -> None:
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-should-be-ignored"}):
+            client = LLMClient(
+                ModelConfig(
+                    model="gpt-4o-mini",
+                    base_url="https://api.openai.com/v1",
+                    api_key=SecretStr(""),
+                )
+            )
+            self.assertFalse(client.has_api_key())
+            with self.assertRaises(AIConfigError):
+                client.structured(ParsedJobDesc, [("human", "hi")])
+
+    def test_failed_agent_run_leaves_document_unchanged(self) -> None:
+        client = MagicMock(spec=LLMClient)
+        client.has_api_key.return_value = True
+        client.tools.side_effect = AIError("boom")
+        agent = DocumentAgent(client, lambda: _FakeRawMem({}))
+        app = ApplicationRecord(
+            id="app_1",
+            company="Acme",
+            role="SWE",
+            resume=self._sample_resume_dict(),
+        )
+        reply = agent.edit(app, "resume", "Rewrite bullet 0")
+        self.assertFalse(reply.changed)
+        self.assertIsNone(reply.updated_doc)
+        self.assertEqual(app.resume["sections"][0]["items"][0]["bullets"], ["Keep me"])
+
+    def test_ranker_degrades_on_rate_limit_but_raises_on_config_error(self) -> None:
+        desc = ParsedJobDesc(job_title="SWE", company="Acme", requirements=["Python"])
+        rl_client = MagicMock(spec=LLMClient)
+        rl_client.structured.side_effect = AIRateLimitError("429")
+        ranker = LLMRanker(rl_client)
+        out = ranker.rank_skills(desc, ["Python", "SQL"])
+        self.assertEqual([x.skill for x in out], ["Python", "SQL"])
+
+        cfg_client = MagicMock(spec=LLMClient)
+        cfg_client.structured.side_effect = AIConfigError("missing key")
+        with self.assertRaises(AIConfigError):
+            LLMRanker(cfg_client).rank_skills(desc, ["Python", "SQL"])
+
+    def test_concurrency_never_exceeds_two(self) -> None:
+        active = 0
+        peak = 0
+        lock = threading.Lock()
+
+        class _SlowRunnable:
+            def invoke(self, _messages):
+                nonlocal active, peak
+                with lock:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(0.05)
+                with lock:
+                    active -= 1
+                return {"parsed": SummaryOutput(summary="ok"), "raw": None, "parsing_error": None}
+
+        class _FakeChat:
+            def with_structured_output(self, *_args, **_kwargs):
+                return _SlowRunnable()
+
+        client = LLMClient(
+            ModelConfig(model="local", base_url="http://localhost:11434/v1", api_key=SecretStr("not-needed")),
+            max_concurrency=2,
+        )
+        client._chat_model = _FakeChat()
+
+        threads = [
+            threading.Thread(target=lambda: client.structured(SummaryOutput, [("human", "hi")]))
+            for _ in range(6)
+        ]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertLessEqual(peak, 2)
+
+    @staticmethod
+    def _sample_resume_dict() -> dict:
+        return Resume(
+            header=Header(name="Jane"),
+            sections=[
+                Section(
+                    title="Experience",
+                    items=[
+                        ExpItem(
+                            id="exp_1",
+                            title="SWE",
+                            company="Acme",
+                            location="NYC",
+                            start_date="2024-01",
+                            end_date="Present",
+                            bullets=["Keep me"],
+                        )
+                    ],
+                )
+            ],
+        ).to_dict()
+
+
+class TestResumeGraph(unittest.TestCase):
+    def test_projects_respect_excluded_work_ids_and_parent(self) -> None:
+        work_doc = ExpDoc(
+            id="work_1",
+            metadata=ExpMeta(type="work", title="SWE Intern", company="Acme", location="NYC", start_date="2024-01", end_date="2024-08"),
+            content="Built distributed service.",
+        )
+        child_proj = ExpDoc(
+            id="proj_child",
+            metadata=ExpMeta(type="project", title="Child Project", start_date="2024-02", end_date="2024-05"),
+            content="Part of work_1.",
+        )
+        free_proj = ExpDoc(
+            id="proj_free",
+            metadata=ExpMeta(type="project", title="Standalone Project", start_date="2024-03", end_date="2024-06"),
+            content="Independent project.",
+        )
+        raw_mem = _FakeRawMem(
+            docs={"work_1": work_doc, "proj_child": child_proj, "proj_free": free_proj},
+            children={"work_1": [child_proj]},
+        )
+
+        class _FakeLLM:
+            def structured(self, schema, messages, *, step="structured"):
+                if schema is BulletsOutput:
+                    return BulletsOutput(bullets=[Bullet(bullet="Did work", bullet_format="ACR")])
+                if schema is SummaryOutput:
+                    return SummaryOutput(summary="Cool standalone project.")
+                if schema is RankingOutput:
+                    return RankingOutput(rankings=[RankedEntry(index=0, score=0.9), RankedEntry(index=1, score=0.5)])
+                raise AssertionError(f"Unexpected schema: {schema}")
+
+        llm = _FakeLLM()
+        ranker = LLMRanker(llm)  # type: ignore[arg-type]
+        events: list[str] = []
+        resume = run_resume_graph(
+            llm,  # type: ignore[arg-type]
+            ranker,
+            raw_mem,
+            ParsedJobDesc(job_title="SWE", company="Acme", requirements=["Python"]),
+            on_progress=events.append,
+            max_concurrency=2,
+            recursion_limit=10,
+        )
+        proj_sec = next(s for s in resume.sections if s.title == "Projects")
+        proj_ids = [item.id for item in proj_sec.items]
+        self.assertEqual(proj_ids, ["proj_free"])
+        self.assertNotIn("proj_child", proj_ids)
+        self.assertTrue(events)
+
+    def test_api_raises_without_configured_model(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "apps.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            api.settings_store.secrets = SecretStore(backend=_FakeKeyring())
+            api.llm.config = ModelConfig(
+                model="gpt-4o-mini",
+                base_url="https://api.openai.com/v1",
+                api_key=SecretStr(""),
+            )
+            with self.assertRaises(AIConfigError):
+                api.parse_job_description("Software Engineer at Acme")
+
+
+if __name__ == "__main__":
+    unittest.main()

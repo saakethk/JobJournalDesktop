@@ -8,10 +8,10 @@ from pathlib import Path
 import shutil
 from typing import Any, Optional
 
-from ...memory import Memory
-from ...memory.github import Github
-from ...memory.github.models import DeviceCodeRes as GhDeviceCodeRes
-from ...memory.models import (
+from .experiences import Memory
+from ..github import Github
+from ..github.models import DeviceCodeRes as GhDeviceCodeRes
+from .experiences.models import (
     CompanyMeta,
     EducationMeta,
     ExpDoc as MemExpDoc,

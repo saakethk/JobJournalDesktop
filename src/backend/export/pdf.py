@@ -1,4 +1,4 @@
-"""HTML-to-PDF rendering matching src.pipeline.render.template.DefaultTemplate."""
+"""HTML-to-PDF rendering matching the backend DOCX template."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ..codecs import (
     resume_from_dict,
     slugify,
 )
-from ..types import (
+from ..models import (
     ApplicationRecord,
     CoverLetter,
     DocumentMode,
@@ -23,11 +23,12 @@ from ..types import (
     Resume,
     SkillItem,
 )
+from .style import DOC_ACCENT_HEX, DOC_BODY_HEX, DOC_LINK_HEX, DOC_MUTED_HEX
 
-_ACCENT = "#1F3A5F"
-_MUTED = "#555555"
-_BODY = "#222222"
-_LINK = "#0563C1"
+_ACCENT = f"#{DOC_ACCENT_HEX}"
+_MUTED = f"#{DOC_MUTED_HEX}"
+_BODY = f"#{DOC_BODY_HEX}"
+_LINK = f"#{DOC_LINK_HEX}"
 
 _PDF_CSS = f"""
 body {{ font-family: Arial, Helvetica, sans-serif; color: {_BODY}; font-size: 9pt; line-height: 1.12; }}

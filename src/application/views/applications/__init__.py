@@ -28,13 +28,6 @@ from ...ui.tokens import (
     TEXT_SECONDARY,
 )
 
-EMPTY_HINTS: dict[StageType, str] = {
-    "Saved": "Found a role you like?\nPaste the posting to save it for later.",
-    "Applied": "No applications here yet.\nMove a card when you apply.",
-    "Interviewing": "Move a card here when\nyou get an interview.",
-    "Offer": "Offers land here. Fingers\ncrossed.",
-}
-
 from .board import BoardMixin
 from .detail_drawer import DetailDrawerMixin
 from .wizard import WizardMixin

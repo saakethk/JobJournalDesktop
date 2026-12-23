@@ -42,13 +42,6 @@ from ...ui.tokens import (
     TEXT_SECONDARY,
 )
 
-EMPTY_HINTS: dict[StageType, str] = {
-    "Saved": "Found a role you like?\nPaste the posting to save it for later.",
-    "Applied": "No applications here yet.\nMove a card when you apply.",
-    "Interviewing": "Move a card here when\nyou get an interview.",
-    "Offer": "Offers land here. Fingers\ncrossed.",
-}
-
 
 class DetailDrawerMixin:
     def _wrap_drawer(
@@ -180,7 +173,7 @@ class DetailDrawerMixin:
         )
 
     def _build_detail_drawer(self, app: ApplicationRecord) -> ft.Control:
-        step_accent = "#B85314"
+        step_accent = BRAND
         step_accent_hover = "#9E450F"
         field_bg = "#FBF8F3"
         deadline_bg = "#FCECD9"

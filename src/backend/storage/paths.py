@@ -54,14 +54,14 @@ def default_paths() -> dict[str, Path]:
         return {
             "experiences_dir": data_dir / "experiences",
             "settings_path": data_dir / "settings.json",
-            "apps_path": data_dir / "applications.json",
+            "apps_path": data_dir / "applications.db",
             "auth_path": data_dir / "auth.json",
             "output_dir": Path.home() / "Documents" / APP_DIR_NAME,
         }
     return {
         "experiences_dir": Path("experiences"),
         "settings_path": Path("data/settings.json"),
-        "apps_path": Path("data/applications.json"),
+        "apps_path": Path("data/applications.db"),
         "auth_path": Path("auth.json"),
         "output_dir": Path("output"),
     }

@@ -19,19 +19,13 @@ from ...ui.tokens import (
     BG_CARD,
     BORDER,
     BORDER_STRONG,
+    BRAND,
     RADIUS_MD,
     RADIUS_SM,
     TEXT_MUTED,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
 )
-
-EMPTY_HINTS: dict[StageType, str] = {
-    "Saved": "Found a role you like?\nPaste the posting to save it for later.",
-    "Applied": "No applications here yet.\nMove a card when you apply.",
-    "Interviewing": "Move a card here when\nyou get an interview.",
-    "Offer": "Offers land here. Fingers\ncrossed.",
-}
 
 
 class WizardMixin:
@@ -55,7 +49,7 @@ class WizardMixin:
                 threading.Thread(target=self.state.warmup_llm, daemon=True).start()
 
     def _build_wizard_step1(self) -> ft.Control:
-        step_accent = "#B85314"
+        step_accent = BRAND
         step_accent_hover = "#9E450F"
 
         header = ft.Container(
@@ -208,7 +202,7 @@ class WizardMixin:
             threading.Thread(target=_worker, daemon=True).start()
 
     def _build_wizard_step2(self) -> ft.Control:
-        step_accent = "#B85314"
+        step_accent = BRAND
         step_accent_hover = "#9E450F"
         field_bg = "#FBF8F3"
 

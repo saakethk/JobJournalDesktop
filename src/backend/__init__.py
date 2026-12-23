@@ -1,8 +1,7 @@
-"""Backend package exposing JobJournalAPI and shared domain types."""
+"""Job Journal backend package."""
 
-from __future__ import annotations
-
-from .agent import AgentProtocol, AgentReply, DocumentAgent
+from .ai import LLMClient, LLMRanker, ModelConfig
+from .ai.agent import AgentProtocol, AgentReply, DocumentAgent
 from .api import JobJournalAPI
 from .codecs import (
     cover_letter_from_dict,
@@ -13,15 +12,16 @@ from .codecs import (
     normalize_cover_letter_paras,
     resume_from_dict,
     resume_to_dict,
+    slugify,
 )
-from .types import (
-    CATEGORY_FOLDER_MAP,
-    EXP_TYPES,
-    STAGES,
+from .errors import AIAuthError, AIConfigError, AIError, AIRateLimitError, BackendError, StorageError
+from .models import (
     ApplicationRecord,
+    CATEGORY_FOLDER_MAP,
     CoverLetter,
     DeviceCodeRes,
     DocumentMode,
+    EXP_TYPES,
     EducationItem,
     ExpDoc,
     ExpItem,
@@ -31,6 +31,7 @@ from .types import (
     ProgressCallback,
     ProjectItem,
     Resume,
+    STAGES,
     Section,
     SkillItem,
     StageType,
@@ -38,13 +39,34 @@ from .types import (
     get_exp_types,
     make_id,
 )
+from .storage import (
+    ApplicationStore,
+    DEFAULT_APPS_PATH,
+    DEFAULT_AUTH_PATH,
+    DEFAULT_EXPERIENCES_DIR,
+    DEFAULT_OUTPUT_DIR,
+    DEFAULT_SETTINGS_PATH,
+    MemoryStore,
+    SettingsStore,
+)
 
 __all__ = [
+    "AIAuthError",
+    "AIConfigError",
+    "AIError",
+    "AIRateLimitError",
     "AgentProtocol",
     "AgentReply",
     "ApplicationRecord",
+    "ApplicationStore",
+    "BackendError",
     "CATEGORY_FOLDER_MAP",
     "CoverLetter",
+    "DEFAULT_APPS_PATH",
+    "DEFAULT_AUTH_PATH",
+    "DEFAULT_EXPERIENCES_DIR",
+    "DEFAULT_OUTPUT_DIR",
+    "DEFAULT_SETTINGS_PATH",
     "DeviceCodeRes",
     "DocumentAgent",
     "DocumentMode",
@@ -56,13 +78,19 @@ __all__ = [
     "ExpType",
     "Header",
     "JobJournalAPI",
+    "LLMClient",
+    "LLMRanker",
+    "MemoryStore",
+    "ModelConfig",
     "ProgressCallback",
     "ProjectItem",
     "Resume",
     "STAGES",
     "Section",
+    "SettingsStore",
     "SkillItem",
     "StageType",
+    "StorageError",
     "UpdateRepoResult",
     "cover_letter_from_dict",
     "cover_letter_to_dict",
@@ -75,9 +103,10 @@ __all__ = [
     "normalize_cover_letter_paras",
     "resume_from_dict",
     "resume_to_dict",
+    "slugify",
 ]
 
 
-def create_api() -> JobJournalAPI:
-    """Returns the production JobJournalAPI instance."""
-    return JobJournalAPI()
+def create_api(**kwargs) -> JobJournalAPI:
+    """Convenience factory returning a configured JobJournalAPI instance."""
+    return JobJournalAPI(**kwargs)

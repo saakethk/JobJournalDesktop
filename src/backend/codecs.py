@@ -61,69 +61,21 @@ def fmt_display_date(val: Any) -> str:
 
 
 def resume_to_dict(resume: Resume) -> dict[str, Any]:
-    """Serializes a Resume dataclass tree into JSON-safe dictionaries."""
-    sections_data = []
-    for sec in resume.sections:
-        if sec is None:
-            continue
-        items_data = []
-        for item in sec.items:
-            payload = asdict(item)
-            payload["_kind"] = type(item).__name__
-            if "start_date" in payload:
-                payload["start_date"] = serialize_dt(payload["start_date"])
-            if "end_date" in payload:
-                payload["end_date"] = serialize_dt(payload["end_date"])
-            items_data.append(payload)
-        sections_data.append({"title": sec.title, "items": items_data})
-    return {
-        "header": {"name": resume.header.name, "links": dict(resume.header.links)},
-        "sections": sections_data,
-    }
+    """Serializes a Resume model into JSON-safe dictionaries."""
+    return resume.to_dict()
 
 
 def resume_from_dict(data: dict[str, Any]) -> Resume:
-    """Reconstructs a Resume dataclass tree from serialized JSON dictionaries."""
-    header = Header(
-        name=data["header"]["name"],
-        links=dict(data["header"].get("links", {})),
-    )
-    sections: list[Section] = []
-    for sec in data.get("sections", []):
-        items: list[Any] = []
-        for raw in sec.get("items", []):
-            kind = raw.get("_kind")
-            payload = {k: v for k, v in raw.items() if k != "_kind"}
-            if "start_date" in payload:
-                payload["start_date"] = deserialize_dt(payload["start_date"])
-            if "end_date" in payload:
-                payload["end_date"] = deserialize_dt(payload["end_date"])
-            if kind == "SkillItem":
-                items.append(SkillItem(**payload))
-            elif kind == "EducationItem":
-                items.append(EducationItem(**payload))
-            elif kind == "ExpItem":
-                items.append(ExpItem(**payload))
-            elif kind == "ProjectItem":
-                items.append(ProjectItem(**payload))
-        sections.append(Section(title=sec["title"], items=items))
-    return Resume(header=header, sections=sections)
+    """Reconstructs a Resume model from serialized JSON dictionaries."""
+    return Resume.from_dict(data)
 
 
 def cover_letter_to_dict(cl: CoverLetter) -> dict[str, Any]:
-    paras = cl.paras.paras if hasattr(cl.paras, "paras") else list(cl.paras)
-    return {
-        "header": {"name": cl.header.name, "links": dict(cl.header.links)},
-        "paras": [str(p) for p in paras if str(p).strip()],
-    }
+    return cl.to_dict()
 
 
 def cover_letter_from_dict(data: dict[str, Any]) -> CoverLetter:
-    header = Header(
-        name=data["header"]["name"],
-        links=dict(data["header"].get("links", {})),
-    )
-    return CoverLetter(header=header, paras=list(data.get("paras", [])))
+    return CoverLetter.from_dict(data)
 
 
 def extract_resume_exp_ids(resume_dict: Optional[dict[str, Any]]) -> list[str]:
