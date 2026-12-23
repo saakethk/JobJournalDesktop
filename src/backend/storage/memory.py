@@ -20,14 +20,14 @@ from .experiences.models import (
     ProjectMeta,
 )
 from ..codecs import slugify
-from ..types import CATEGORY_FOLDER_MAP, DeviceCodeRes, ExpDoc, ExpMeta, UpdateRepoResult
+from ..models import CATEGORY_FOLDER_MAP, DeviceCodeRes, ExpDoc, ExpMeta, UpdateRepoResult
 from .settings import DEFAULT_AUTH_PATH, DEFAULT_EXPERIENCES_DIR
 
 
 def _convert_exp_doc(doc: MemExpDoc) -> ExpDoc:
     return ExpDoc(
         id=doc.id,
-        metadata=ExpMeta.from_dict(doc.metadata.model_dump()),
+        metadata=ExpMeta.model_validate(doc.metadata.model_dump()),
         content=doc.content,
     )
 

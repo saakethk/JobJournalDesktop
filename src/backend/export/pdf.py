@@ -7,10 +7,8 @@ import html
 from pathlib import Path
 
 from ..codecs import (
-    cover_letter_from_dict,
     fmt_display_date,
     normalize_cover_letter_paras,
-    resume_from_dict,
     slugify,
 )
 from ..models import (
@@ -195,9 +193,9 @@ def export_pdf(
     if mode == "resume":
         if app.resume is None:
             raise ValueError("Generate a resume first before exporting.")
-        write_html_pdf(render_resume_html(resume_from_dict(app.resume)), out_path, margin=36)
+        write_html_pdf(render_resume_html(Resume.model_validate(app.resume)), out_path, margin=36)
     else:
         if app.cover_letter is None:
             raise ValueError("Generate a cover letter first before exporting.")
-        write_html_pdf(render_cover_letter_html(cover_letter_from_dict(app.cover_letter)), out_path, margin=54)
+        write_html_pdf(render_cover_letter_html(CoverLetter.model_validate(app.cover_letter)), out_path, margin=54)
     return out_path

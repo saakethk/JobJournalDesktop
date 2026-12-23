@@ -4,14 +4,10 @@ from .ai import LLMClient, LLMRanker, ModelConfig
 from .ai.agent import AgentProtocol, AgentReply, DocumentAgent
 from .api import JobJournalAPI
 from .codecs import (
-    cover_letter_from_dict,
-    cover_letter_to_dict,
     extract_resume_exp_ids,
     fmt_display_date,
     format_display_link,
     normalize_cover_letter_paras,
-    resume_from_dict,
-    resume_to_dict,
     slugify,
 )
 from .errors import AIAuthError, AIConfigError, AIError, AIRateLimitError, BackendError, StorageError
@@ -92,8 +88,6 @@ __all__ = [
     "StageType",
     "StorageError",
     "UpdateRepoResult",
-    "cover_letter_from_dict",
-    "cover_letter_to_dict",
     "create_api",
     "extract_resume_exp_ids",
     "fmt_display_date",
@@ -101,8 +95,6 @@ __all__ = [
     "get_exp_types",
     "make_id",
     "normalize_cover_letter_paras",
-    "resume_from_dict",
-    "resume_to_dict",
     "slugify",
 ]
 

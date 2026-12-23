@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import threading
 from typing import Literal
 
 import flet as ft
 
+from ...ui.async_util import run_bg
 from ...ui.components import show_error_dialog
 from ...ui.tokens import (
     ACCENT,
@@ -190,14 +190,17 @@ class ChatPanelMixin:
         self.state.update_application(self.app)
         self._set_busy("Applying change...")
 
-        def _worker():
-            self._push_undo()
-            reply = self.state.edit_document(
+        self._push_undo()
+
+        def _work():
+            return self.state.edit_document(
                 self.app,
                 self.mode,
                 text,
                 history=self.app.chat_history,
             )
+
+        def _on_done(reply) -> None:
             if reply.changed and reply.updated_doc is not None:
                 if self.mode == "resume":
                     self.app.resume = reply.updated_doc
@@ -213,7 +216,15 @@ class ChatPanelMixin:
             self.refresh()
             self.safe_update()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _on_error(exc: Exception) -> None:
+            if self.undo_stack:
+                self.undo_stack.pop()
+            self.busy_message = None
+            self.refresh()
+            self.safe_update()
+            show_error_dialog(self.page, "Could not apply change", str(exc))
+
+        run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)
 
     def _regenerate_async(self, mode: Literal["resume", "cover_letter"]) -> None:
         if self.busy_message:
@@ -227,29 +238,32 @@ class ChatPanelMixin:
         self._push_undo()
         self._set_busy(f"Generating {('resume' if mode == 'resume' else 'cover letter')}...")
 
-        def _worker():
-            try:
-                if mode == "resume":
-                    _, msg, _ = self.state.generate_resume(self.app, on_progress=self._set_busy)
-                else:
-                    _, msg, _ = self.state.generate_cover_letter(self.app, on_progress=self._set_busy)
-                    self._normalize_cl_in_place()
-                self.app.chat_history.append({"role": "assistant", "text": msg})
-                self.state.update_application(self.app)
-                self.busy_message = None
-                self.refresh()
-                self.safe_update()
-                self.show_snack(msg, False)
-            except Exception as exc:
-                if self.undo_stack:
-                    self.undo_stack.pop()
-                self.busy_message = None
-                self.refresh()
-                self.safe_update()
-                show_error_dialog(
-                    self.page,
-                    f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
-                    str(exc),
-                )
+        def _work() -> str:
+            if mode == "resume":
+                _, msg, _ = self.state.generate_resume(self.app, on_progress=self._set_busy)
+            else:
+                _, msg, _ = self.state.generate_cover_letter(self.app, on_progress=self._set_busy)
+                self._normalize_cl_in_place()
+            return msg
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _on_done(msg: str) -> None:
+            self.app.chat_history.append({"role": "assistant", "text": msg})
+            self.state.update_application(self.app)
+            self.busy_message = None
+            self.refresh()
+            self.safe_update()
+            self.show_snack(msg, False)
+
+        def _on_error(exc: Exception) -> None:
+            if self.undo_stack:
+                self.undo_stack.pop()
+            self.busy_message = None
+            self.refresh()
+            self.safe_update()
+            show_error_dialog(
+                self.page,
+                f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
+                str(exc),
+            )
+
+        run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)

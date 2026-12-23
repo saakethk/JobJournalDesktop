@@ -129,7 +129,7 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             self._dirty_snapshot_taken = True
 
     def _undo(self) -> None:
-        if not self.undo_stack:
+        if self.busy_message or not self.undo_stack:
             return
         self.redo_stack.append(self._snapshot())
         res, cl = self.undo_stack.pop()
@@ -140,7 +140,7 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         self.safe_update()
 
     def _redo(self) -> None:
-        if not self.redo_stack:
+        if self.busy_message or not self.redo_stack:
             return
         self.undo_stack.append(self._snapshot())
         res, cl = self.redo_stack.pop()
@@ -195,8 +195,11 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             ),
             hint_style=ft.TextStyle(size=size, color=TEXT_MUTED, height=height),
             expand=expand,
+            read_only=bool(self.busy_message),
             on_focus=self._on_field_focus,
-            on_change=lambda e: (self._mark_edit_undo(), on_change(e.control.value or "")),
+            on_change=lambda e: (
+                None if self.busy_message else (self._mark_edit_undo(), on_change(e.control.value or ""))
+            ),
         )
 
     def _links_text(self, links: dict[str, Any]) -> ft.Control:
@@ -253,33 +256,6 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
                     overflow=ft.TextOverflow.ELLIPSIS,
                 ),
             ],
-        )
-
-        def _tab(label: str, key: Literal["resume", "cover_letter"]) -> ft.Container:
-            active = self.mode == key
-            return ft.Container(
-                bgcolor=TEXT_PRIMARY if active else "transparent",
-                border_radius=RADIUS_PILL,
-                padding=ft.Padding.symmetric(horizontal=18, vertical=8),
-                on_click=lambda _, m=key: self._switch_mode(m),
-                content=ft.Text(
-                    label,
-                    size=13,
-                    weight=ft.FontWeight.W_600,
-                    color="#FFFFFF" if active else TEXT_PRIMARY,
-                ),
-            )
-
-        segmented = ft.Container(
-            bgcolor=BG_CARD,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_PILL,
-            padding=3,
-            content=ft.Row(
-                spacing=2,
-                tight=True,
-                controls=[_tab("Resume", "resume"), _tab("Cover letter", "cover_letter")],
-            ),
         )
 
         undo_btn = ft.Container(
@@ -351,8 +327,7 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             controls=[
                 ft.Container(expand=1, alignment=ft.Alignment(-1, 0), content=left_group),
-                segmented,
-                ft.Container(expand=1, alignment=ft.Alignment(1, 0), content=right_actions),
+                right_actions,
             ],
         )
 
@@ -418,6 +393,8 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             border_radius=RADIUS_MD,
             padding=ft.Padding.symmetric(horizontal=48, vertical=40),
             shadow=PAPER_SHADOW,
+            disabled=bool(self.busy_message),
+            opacity=0.65 if self.busy_message else 1.0,
             content=paper_content,
         )
 

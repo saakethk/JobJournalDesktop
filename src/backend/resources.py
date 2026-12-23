@@ -34,11 +34,8 @@ def resource_path(*parts: str) -> Path:
 
 
 def prompts_dir() -> Path:
-    """Returns the prompts directory (prefers src/backend/prompts, falls back to repo prompts/)."""
-    bundled = Path(__file__).resolve().parent / "prompts"
-    if bundled.exists():
-        return bundled
-    return resource_path("prompts")
+    """Returns the bundled prompts directory under src/backend/prompts."""
+    return Path(__file__).resolve().parent / "prompts"
 
 
 def user_data_dir() -> Path:
@@ -62,14 +59,14 @@ def default_paths() -> dict[str, Path]:
         return {
             "experiences_dir": data_dir / "experiences",
             "settings_path": data_dir / "settings.json",
-            "apps_path": data_dir / "applications.json",
+            "apps_path": data_dir / "applications.db",
             "auth_path": data_dir / "auth.json",
             "output_dir": Path.home() / "Documents" / APP_DIR_NAME,
         }
     return {
         "experiences_dir": Path("experiences"),
         "settings_path": Path("data/settings.json"),
-        "apps_path": Path("data/applications.json"),
+        "apps_path": Path("data/applications.db"),
         "auth_path": Path("auth.json"),
         "output_dir": Path("output"),
     }

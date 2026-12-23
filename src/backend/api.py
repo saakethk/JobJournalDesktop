@@ -11,8 +11,12 @@ from .ai import (
     LLMRanker,
     ParsedJobDesc,
     generate_cover_letter_doc,
+    list_prompts as _list_prompts,
     parse_job_description as _parse_jd,
+    reset_prompt as _reset_prompt,
     run_resume_graph,
+    save_prompt as _save_prompt,
+    set_prompts_override_dir as _set_prompts_override_dir,
 )
 from .ai.agent import AgentProtocol, AgentReply, DocumentAgent
 from .codecs import extract_resume_exp_ids, slugify
@@ -52,6 +56,7 @@ class JobJournalAPI:
         output_dir: str | Path = DEFAULT_OUTPUT_DIR,
     ) -> None:
         self.settings_store = SettingsStore(settings_path)
+        _set_prompts_override_dir(self.settings_store.path.parent / "prompts")
         self.auth_path = Path(auth_path)
         self.output_dir = Path(output_dir)
 
@@ -64,7 +69,16 @@ class JobJournalAPI:
         if not exp_dir.exists() or not any((exp_dir / name).exists() for name in MemoryStore.RESERVED_FILES):
             if not self._is_default_dir or str(exp_dir) != str(Path("experiences").resolve()):
                 self.memory.init_experiences()
-        self.applications = ApplicationStore(apps_path)
+
+        self._default_apps_path = Path(apps_path).resolve()
+        saved_apps_dir = str(cfg.get("apps_dir") or "").strip()
+        resolved_apps_path = (
+            (Path(saved_apps_dir).expanduser().resolve() / "applications.db")
+            if saved_apps_dir
+            else self._default_apps_path
+        )
+        self._is_default_apps_dir = not saved_apps_dir
+        self.applications = ApplicationStore(resolved_apps_path)
         self.llm = LLMClient(settings_store=self.settings_store)
         self.ranker = LLMRanker(self.llm)
         self._agent: AgentProtocol = DocumentAgent(self.llm, lambda: self.memory)
@@ -359,6 +373,40 @@ class JobJournalAPI:
             self.settings_store.update({"experiences_dir": None})
         return len(self.memory.docs)
 
+    def get_apps_dir(self) -> Path:
+        return self.applications.path.parent.resolve()
+
+    def is_default_apps_dir(self) -> bool:
+        return self._is_default_apps_dir or self.applications.path.resolve() == self._default_apps_path
+
+    def get_apps_dir_display(self) -> tuple[str, str]:
+        resolved = self.get_apps_dir()
+        home = Path.home()
+        try:
+            full_display = f"~/{resolved.relative_to(home)}"
+        except ValueError:
+            full_display = str(resolved)
+        return resolved.name or str(resolved), full_display
+
+    def set_apps_dir(self, new_dir: str | Path, *, persist: bool = True) -> int:
+        path = Path(new_dir).expanduser().resolve()
+        if path.exists() and not path.is_dir():
+            raise ValueError("Selected path is not a folder.")
+        path.mkdir(parents=True, exist_ok=True)
+        db_path = path / "applications.db"
+        self.applications = ApplicationStore(db_path)
+        self._is_default_apps_dir = db_path.resolve() == self._default_apps_path
+        if persist:
+            self.settings_store.update({"apps_dir": None if self._is_default_apps_dir else str(path)})
+        return len(self.applications.applications)
+
+    def reset_apps_dir(self, *, persist: bool = True) -> int:
+        self.applications = ApplicationStore(self._default_apps_path)
+        self._is_default_apps_dir = True
+        if persist:
+            self.settings_store.update({"apps_dir": None})
+        return len(self.applications.applications)
+
     def get_ai_settings(self) -> dict[str, str]:
         return self.llm.get_settings()
 
@@ -374,6 +422,21 @@ class JobJournalAPI:
 
     def connect_ai_endpoint(self) -> tuple[bool, str]:
         return self.llm.test_connection()
+
+    def get_token_usage(self) -> dict[str, Any]:
+        return self.llm.get_usage_summary()
+
+    def reset_token_usage(self) -> None:
+        self.llm.reset_usage()
+
+    def list_prompts(self) -> list[dict[str, Any]]:
+        return _list_prompts()
+
+    def save_prompt(self, name: str, content: str) -> None:
+        _save_prompt(name, content)
+
+    def reset_prompt(self, name: str) -> str:
+        return _reset_prompt(name)
 
     def warmup_llm(self) -> None:
         """Best-effort background warmup of ChatOpenAI so the first parse/edit is snappy."""

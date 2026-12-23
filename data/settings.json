@@ -1,5 +1,37 @@
 {
   "llm_base_url": "https://api.navigator.ai.ufl.edu",
   "llm_model_name": "gemma-4-31b-it",
-  "llm_api_key": "sk-jQnT7KMqf5JoJ5dQDEVVZQ"
+  "llm_api_key": "sk-jQnT7KMqf5JoJ5dQDEVVZQ",
+  "token_usage": {
+    "input_tokens": 19882,
+    "output_tokens": 5095,
+    "total_tokens": 24977,
+    "calls": 35,
+    "by_step": {
+      "parse_job_desc": {
+        "calls": 1,
+        "total_tokens": 606
+      },
+      "exp_ranker": {
+        "calls": 4,
+        "total_tokens": 4633
+      },
+      "gen_bullets": {
+        "calls": 16,
+        "total_tokens": 11165
+      },
+      "bullet_ranker": {
+        "calls": 5,
+        "total_tokens": 4915
+      },
+      "skill_ranker": {
+        "calls": 3,
+        "total_tokens": 1435
+      },
+      "gen_summary": {
+        "calls": 6,
+        "total_tokens": 2223
+      }
+    }
+  }
 }

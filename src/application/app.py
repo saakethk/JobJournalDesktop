@@ -5,20 +5,28 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 import sys
-from typing import Callable, Literal, Optional
+import threading
+from typing import Any, Callable, Literal, Optional
+import uuid
 
 import flet as ft
 
 from ..backend import ApplicationRecord, JobJournalAPI, create_api
-from .ui.components import show_ai_required_dialog
+from .ui.components import show_ai_required_dialog, show_error_dialog
 from .ui.tokens import (
     ACCENT,
+    ACCENT_DARK,
     BG_CANVAS,
+    BG_CARD,
     BG_SIDEBAR,
     BORDER,
     DANGER,
+    RADIUS_MD,
     RADIUS_SM,
+    SUCCESS,
+    TEXT_MUTED,
     TEXT_PRIMARY,
+    TEXT_SECONDARY,
 )
 from .views.applications import ApplicationsView
 from .views.builder import DocumentBuilderView
@@ -29,6 +37,7 @@ from .views.settings import SettingsView
 logger = logging.getLogger(__name__)
 
 TabKey = Literal["applications", "experiences", "profile", "settings"]
+_MAX_BG_QUEUE = 3
 def _resolve_assets_dir() -> Path:
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
@@ -55,8 +64,13 @@ class JobJournalApp:
         self.state: JobJournalAPI = backend if backend is not None else create_api()
         self.active_tab: TabKey = "applications"
         self.builder_view: Optional[DocumentBuilderView] = None
+        self._bg_tasks: list[dict[str, Any]] = []
+        self._queue_lock = threading.Lock()
+        self._queue_running: bool = False
+        self._task_box_host = ft.Container(visible=False)
 
         self._folder_picker = self._register_file_picker()
+        self._apps_folder_picker = self._register_file_picker()
         self._image_picker = self._register_file_picker()
         self._save_picker = self._register_file_picker()
 
@@ -69,6 +83,8 @@ class JobJournalApp:
             on_state_changed=self.refresh_sidebar_status,
             on_require_ai=self.show_ai_required_dialog,
             on_export_doc=self.export_document,
+            on_generate_doc=self.start_generation_task,
+            is_generating_doc=self.is_generating_doc,
         )
         self.experiences_view = ExperiencesView(
             page=self.page,
@@ -93,6 +109,8 @@ class JobJournalApp:
             on_state_changed=self.refresh_sidebar_status,
             on_choose_dir=self.choose_experiences_dir,
             on_reset_dir=self.reset_experiences_dir,
+            on_choose_apps_dir=self.choose_apps_dir,
+            on_reset_apps_dir=self.reset_apps_dir,
         )
 
         self.root = ft.Container(expand=True, bgcolor=BG_CANVAS)
@@ -224,6 +242,57 @@ class JobJournalApp:
         except Exception as exc:
             self.show_snack(f"Could not reset folder: {exc}", True)
 
+    def choose_apps_dir(self) -> None:
+        if self._apps_folder_picker is None or not hasattr(self.page, "run_task"):
+            self.show_snack("Folder picker is unavailable in this environment.", True)
+            return
+        self.page.run_task(self._choose_apps_dir_async)
+
+    async def _choose_apps_dir_async(self) -> None:
+        if self._apps_folder_picker is None:
+            return
+        try:
+            apps_dir = self.state.get_apps_dir()
+            initial = str(apps_dir) if apps_dir.exists() else None
+            selected = await self._apps_folder_picker.get_directory_path(
+                dialog_title="Choose applications database folder",
+                initial_directory=initial,
+            )
+            if selected:
+                self.apply_apps_dir(selected)
+        except Exception as exc:
+            logger.warning("Applications folder picker failed: %s", exc)
+            self.show_snack(f"Could not open folder picker: {exc}", True)
+
+    def apply_apps_dir(self, new_dir: str) -> None:
+        try:
+            count = self.state.set_apps_dir(new_dir, persist=True)
+            short_name, _ = self.state.get_apps_dir_display()
+            self.applications_view.refresh()
+            self.settings_view.refresh()
+            self.render()
+            self.safe_update()
+            self.show_snack(
+                f"Using applications.db in '{short_name}' ({count} application{'s' if count != 1 else ''}).",
+                False,
+            )
+        except Exception as exc:
+            self.show_snack(f"Could not switch applications folder: {exc}", True)
+
+    def reset_apps_dir(self) -> None:
+        try:
+            count = self.state.reset_apps_dir(persist=True)
+            self.applications_view.refresh()
+            self.settings_view.refresh()
+            self.render()
+            self.safe_update()
+            self.show_snack(
+                f"Reset applications.db to default folder ({count} application{'s' if count != 1 else ''}).",
+                False,
+            )
+        except Exception as exc:
+            self.show_snack(f"Could not reset applications folder: {exc}", True)
+
     def export_document(
         self,
         app: ApplicationRecord,
@@ -272,6 +341,223 @@ class JobJournalApp:
 
     def show_ai_required_dialog(self) -> None:
         show_ai_required_dialog(self.page, on_open_settings=lambda: self._switch_tab("settings"))
+
+    def is_generating_doc(self, app_id: str, mode: Literal["resume", "cover_letter"]) -> bool:
+        return any(
+            t["status"] in ("queued", "running") and t["app"].id == app_id and t["mode"] == mode
+            for t in self._bg_tasks
+        )
+
+    def start_generation_task(
+        self,
+        app: ApplicationRecord,
+        mode: Literal["resume", "cover_letter"],
+    ) -> None:
+        if not self.state.has_api_key():
+            self.show_ai_required_dialog()
+            return
+        if self.is_generating_doc(app.id, mode):
+            return
+
+        doc_label = "Resume" if mode == "resume" else "Cover letter"
+        with self._queue_lock:
+            active_count = sum(1 for t in self._bg_tasks if t["status"] in ("queued", "running"))
+            if active_count >= _MAX_BG_QUEUE:
+                show_error_dialog(
+                    self.page,
+                    "Generation queue is full",
+                    f"You can have at most {_MAX_BG_QUEUE} documents queued or generating at once. Wait for one to finish before adding another.",
+                )
+                return
+
+            task: dict[str, Any] = {
+                "id": uuid.uuid4().hex[:8],
+                "app": app,
+                "mode": mode,
+                "doc_label": doc_label,
+                "title": app.company or app.role or "Application",
+                "status": "queued",
+                "message": "Queued",
+            }
+            self._bg_tasks.append(task)
+            should_start = not self._queue_running
+            if should_start:
+                self._queue_running = True
+
+        self._refresh_task_box()
+        if should_start:
+            if hasattr(self.page, "run_thread"):
+                self.page.run_thread(self._drain_generation_queue)
+            else:
+                threading.Thread(target=self._drain_generation_queue, daemon=True).start()
+
+    def _drain_generation_queue(self) -> None:
+        while True:
+            with self._queue_lock:
+                next_task = next((t for t in self._bg_tasks if t["status"] == "queued"), None)
+                if next_task is None:
+                    self._queue_running = False
+                    return
+                next_task["status"] = "running"
+                next_task["message"] = "Starting..."
+
+            self._refresh_task_box()
+            app: ApplicationRecord = next_task["app"]
+            mode: Literal["resume", "cover_letter"] = next_task["mode"]
+            doc_label = "Resume" if mode == "resume" else "Cover letter"
+
+            def _on_progress(msg: str, t=next_task) -> None:
+                t["message"] = msg
+                self._refresh_task_box()
+
+            try:
+                if mode == "resume":
+                    _, msg, _ = self.state.generate_resume(app, on_progress=_on_progress)
+                else:
+                    _, msg, _ = self.state.generate_cover_letter(app, on_progress=_on_progress)
+                next_task["status"] = "done"
+                next_task["message"] = f"{doc_label} ready."
+                self._refresh_task_box()
+                if self.builder_view is None and self.active_tab == "applications":
+                    self.render()
+                    self.safe_update()
+                self.show_snack(
+                    msg,
+                    False,
+                    action_label="Open",
+                    on_action=lambda a=app, m=mode, tid=next_task["id"]: self._open_task_result(tid, a, m),
+                )
+            except Exception as exc:
+                next_task["status"] = "error"
+                next_task["message"] = str(exc)[:90]
+                self._refresh_task_box()
+                if self.builder_view is None and self.active_tab == "applications":
+                    self.render()
+                    self.safe_update()
+                show_error_dialog(
+                    self.page,
+                    f"Could not generate {doc_label.lower()}",
+                    str(exc),
+                )
+
+    def _open_task_result(
+        self,
+        task_id: str,
+        app: ApplicationRecord,
+        mode: Literal["resume", "cover_letter"],
+    ) -> None:
+        self._dismiss_task(task_id)
+        self.open_builder(app, mode)
+
+    def _dismiss_task(self, task_id: str) -> None:
+        self._bg_tasks = [t for t in self._bg_tasks if t["id"] != task_id]
+        self._refresh_task_box()
+
+    def _refresh_task_box(self) -> None:
+        if not self._bg_tasks:
+            self._task_box_host.visible = False
+            self._task_box_host.content = None
+            self.safe_update()
+            return
+
+        cards: list[ft.Control] = []
+        for task in self._bg_tasks[-3:]:
+            status = task["status"]
+            tid = task["id"]
+            if status == "running":
+                lead: ft.Control = ft.Container(
+                    width=16,
+                    height=16,
+                    alignment=ft.Alignment(0, 0),
+                    content=ft.ProgressRing(width=14, height=14, stroke_width=2, color=ACCENT),
+                )
+                border_col = BORDER
+                msg_color = TEXT_SECONDARY
+            elif status == "queued":
+                lead = ft.Icon(ft.Icons.SCHEDULE, size=14, color=TEXT_MUTED)
+                border_col = BORDER
+                msg_color = TEXT_MUTED
+            elif status == "done":
+                lead = ft.Icon(ft.Icons.CHECK_CIRCLE_OUTLINE, size=15, color=SUCCESS)
+                border_col = SUCCESS
+                msg_color = TEXT_SECONDARY
+            else:
+                lead = ft.Icon(ft.Icons.ERROR_OUTLINE, size=15, color=DANGER)
+                border_col = DANGER
+                msg_color = DANGER
+
+            header_controls: list[ft.Control] = [
+                lead,
+                ft.Text(
+                    task["title"],
+                    size=11.5,
+                    weight=ft.FontWeight.W_600,
+                    color=TEXT_PRIMARY,
+                    max_lines=1,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                    expand=True,
+                ),
+            ]
+            if status != "running":
+                header_controls.append(
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=13,
+                        icon_color=TEXT_MUTED,
+                        padding=0,
+                        width=20,
+                        height=20,
+                        tooltip="Dismiss",
+                        on_click=lambda _, i=tid: self._dismiss_task(i),
+                    )
+                )
+
+            subtitle_text = (
+                task["message"]
+                if status == "done"
+                else f"{task['doc_label']} · {task['message']}"
+            )
+            body_controls: list[ft.Control] = [
+                ft.Row(
+                    spacing=6,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=header_controls,
+                ),
+                ft.Text(
+                    subtitle_text,
+                    size=11,
+                    color=msg_color,
+                    max_lines=2,
+                    overflow=ft.TextOverflow.ELLIPSIS,
+                ),
+            ]
+            if status == "done":
+                body_controls.append(
+                    ft.Container(
+                        padding=ft.Padding.only(top=2),
+                        on_click=lambda _, i=tid, a=task["app"], m=task["mode"]: self._open_task_result(i, a, m),
+                        content=ft.Text(
+                            "Open →",
+                            size=11.5,
+                            weight=ft.FontWeight.W_600,
+                            color=ACCENT_DARK,
+                        ),
+                    )
+                )
+
+            cards.append(
+                ft.Container(
+                    bgcolor=BG_CARD,
+                    border=ft.Border.all(1, border_col),
+                    border_radius=RADIUS_MD,
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=9),
+                    content=ft.Column(spacing=4, tight=True, controls=body_controls),
+                )
+            )
+
+        self._task_box_host.visible = True
+        self._task_box_host.content = ft.Column(spacing=8, tight=True, controls=cards)
+        self.safe_update()
 
     def open_builder(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"]) -> None:
         self.builder_view = DocumentBuilderView(
@@ -348,6 +634,8 @@ class JobJournalApp:
                             _nav_item("Settings", ft.Icons.SETTINGS_OUTLINED, "settings"),
                         ],
                     ),
+                    ft.Container(expand=True),
+                    self._task_box_host,
                 ],
             ),
         )

@@ -74,16 +74,6 @@ def _coerce_date_str(val: Any, *, default: str = "") -> str:
     return text
 
 
-def _infer_item_kind(raw: dict[str, Any]) -> str:
-    if "items" in raw and "id" not in raw:
-        return "SkillItem"
-    if "degree" in raw or "relevant_courses" in raw:
-        return "EducationItem"
-    if "company" in raw or "bullets" in raw:
-        return "ExpItem"
-    return "ProjectItem"
-
-
 class SavedModel(BaseModel):
     """Base for persisted models that preserve unknown fields across saves."""
 
@@ -113,10 +103,6 @@ class ExpMeta(SavedModel):
         if out.get("link") is not None:
             out["link"] = str(out["link"]).strip() or None
         return out
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ExpMeta":
-        return cls.model_validate(data)
 
 
 class ExpDoc(SavedModel):
@@ -208,26 +194,6 @@ class Section(SavedModel):
     title: str
     items: list[ResumeItem] = Field(default_factory=list)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _ensure_item_kinds(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        raw_items = data.get("items")
-        if not isinstance(raw_items, list):
-            return data
-        fixed: list[Any] = []
-        for item in raw_items:
-            if isinstance(item, dict) and "_kind" not in item and "kind" not in item:
-                copy = dict(item)
-                copy["_kind"] = _infer_item_kind(copy)
-                fixed.append(copy)
-            else:
-                fixed.append(item)
-        out = dict(data)
-        out["items"] = fixed
-        return out
-
 
 class Resume(SavedModel):
     header: Header
@@ -236,10 +202,6 @@ class Resume(SavedModel):
     def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True)
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Resume":
-        return cls.model_validate(data)
-
 
 class CoverLetter(SavedModel):
     header: Header
@@ -247,10 +209,6 @@ class CoverLetter(SavedModel):
 
     def to_dict(self) -> dict[str, Any]:
         return self.model_dump(mode="json", by_alias=True)
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CoverLetter":
-        return cls.model_validate(data)
 
 
 class ApplicationRecord(SavedModel):

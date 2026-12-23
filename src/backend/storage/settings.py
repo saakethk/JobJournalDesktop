@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 from typing import Any, Optional
 
-from .paths import default_paths
+from ..resources import default_paths
 from .secrets import SecretStore
 
 logger = logging.getLogger(__name__)
@@ -20,8 +20,6 @@ DEFAULT_SETTINGS_PATH = _DEFAULTS["settings_path"]
 DEFAULT_APPS_PATH = _DEFAULTS["apps_path"]
 DEFAULT_AUTH_PATH = _DEFAULTS["auth_path"]
 DEFAULT_OUTPUT_DIR = _DEFAULTS["output_dir"]
-
-SECRET_KEYS: tuple[str, ...] = ("llm_api_key",)
 
 
 def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:
@@ -59,20 +57,7 @@ class SettingsStore:
             return {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                return {}
-            # One-time automatic migration: move plaintext secret keys to OS keychain.
-            migrated = False
-            for key in SECRET_KEYS:
-                val = data.get(key)
-                if isinstance(val, str) and val.strip():
-                    if self.secrets.set(key, val.strip()):
-                        data.pop(key, None)
-                        migrated = True
-                        logger.info("Migrated '%s' from %s into OS keychain.", key, self.path)
-            if migrated:
-                atomic_write_text(self.path, json.dumps(data, indent=2))
-            return data
+            return data if isinstance(data, dict) else {}
         except Exception as exc:
             logger.warning("Failed to load settings from %s: %s", self.path, exc)
             return {}
@@ -80,13 +65,6 @@ class SettingsStore:
     def update(self, updates: dict[str, Any]) -> None:
         data = self.load()
         for key, value in updates.items():
-            if key in SECRET_KEYS:
-                if value is None or not str(value).strip():
-                    self.secrets.delete(key)
-                else:
-                    self.secrets.set(key, str(value).strip())
-                data.pop(key, None)
-                continue
             if value is None:
                 data.pop(key, None)
             else:
@@ -94,24 +72,7 @@ class SettingsStore:
         atomic_write_text(self.path, json.dumps(data, indent=2))
 
     def get_secret(self, key: str) -> str:
-        # Ensure legacy plaintext migration has run before reading.
-        legacy = self.load().get(key)
-        stored = self.secrets.get(key)
-        if stored:
-            return stored
-        if isinstance(legacy, str) and legacy.strip():
-            return legacy.strip()
-        return ""
+        return self.secrets.get(key)
 
     def set_secret(self, key: str, value: str) -> bool:
-        persisted = self.secrets.set(key, value)
-        # Ensure plaintext key is stripped from settings.json if present.
-        if self.path.exists():
-            try:
-                raw = json.loads(self.path.read_text(encoding="utf-8"))
-                if isinstance(raw, dict) and key in raw:
-                    raw.pop(key, None)
-                    atomic_write_text(self.path, json.dumps(raw, indent=2))
-            except Exception:
-                pass
-        return persisted
+        return self.secrets.set(key, value)

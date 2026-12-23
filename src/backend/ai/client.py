@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from pathlib import Path
 import threading
 from typing import Any, Literal, Optional, Sequence, TypeVar
 
@@ -24,20 +25,106 @@ _MAX_CONCURRENCY = 2
 _MAX_RETRIES = 3
 
 _PROMPT_CACHE: dict[str, str] = {}
+_PROMPT_OVERRIDE_DIR: Optional[Path] = None
 _PROMPT_LOCK = threading.Lock()
+
+_PROMPT_LABELS: dict[str, tuple[str, str]] = {
+    "job_desc": ("Job Description Parser", "Reading"),
+    "exp_ranker": ("Experience Ranker", "Ranking"),
+    "bullet_ranker": ("Bullet Ranker", "Ranking"),
+    "skill_ranker": ("Skill Ranker", "Ranking"),
+    "bullet_gen": ("Bullet Generator", "Writing"),
+    "summary_gen": ("Project Summary Generator", "Writing"),
+    "cover_letter_gen": ("Cover Letter Generator", "Writing"),
+    "document_agent": ("Document Editing Agent", "Editing"),
+}
+
+
+def set_prompts_override_dir(path: Optional[Path]) -> None:
+    """Configures the writable directory storing user-edited prompt overrides."""
+    global _PROMPT_OVERRIDE_DIR
+    with _PROMPT_LOCK:
+        _PROMPT_OVERRIDE_DIR = Path(path) if path is not None else None
+        _PROMPT_CACHE.clear()
+
+
+def _load_default_prompts() -> dict[str, str]:
+    defaults: dict[str, str] = {}
+    root = prompts_dir()
+    if root.exists():
+        for path in sorted(root.rglob("*.prompt")):
+            defaults[path.stem] = path.read_text(encoding="utf-8")
+    return defaults
 
 
 def load_prompt(name: str) -> str:
-    """Loads a ``.prompt`` template by stem name from ``src/backend/prompts/``."""
+    """Loads a ``.prompt`` template by stem name (user override first, then bundled default)."""
     with _PROMPT_LOCK:
-        if not _PROMPT_CACHE:
-            root = prompts_dir()
-            if root.exists():
-                for path in root.rglob("*.prompt"):
-                    _PROMPT_CACHE[path.stem] = path.read_text(encoding="utf-8")
         if name not in _PROMPT_CACHE:
-            raise FileNotFoundError(f"Prompt '{name}' not found in {prompts_dir()}")
+            override_path = _PROMPT_OVERRIDE_DIR / f"{name}.prompt" if _PROMPT_OVERRIDE_DIR else None
+            if override_path is not None and override_path.exists():
+                _PROMPT_CACHE[name] = override_path.read_text(encoding="utf-8")
+            else:
+                defaults = _load_default_prompts()
+                if name not in defaults:
+                    raise FileNotFoundError(f"Prompt '{name}' not found in {prompts_dir()}")
+                _PROMPT_CACHE.update(defaults)
         return _PROMPT_CACHE[name]
+
+
+def list_prompts() -> list[dict[str, Any]]:
+    """Returns metadata and active/default text for every editable prompt."""
+    defaults = _load_default_prompts()
+    with _PROMPT_LOCK:
+        override_dir = _PROMPT_OVERRIDE_DIR
+    out: list[dict[str, Any]] = []
+    ordered_keys = list(_PROMPT_LABELS.keys()) + [k for k in sorted(defaults) if k not in _PROMPT_LABELS]
+    for name in ordered_keys:
+        if name not in defaults:
+            continue
+        default_text = defaults[name]
+        override_path = override_dir / f"{name}.prompt" if override_dir else None
+        is_custom = bool(override_path and override_path.exists())
+        active_text = override_path.read_text(encoding="utf-8") if is_custom and override_path else default_text
+        label, category = _PROMPT_LABELS.get(name, (name.replace("_", " ").title(), "Other"))
+        out.append({
+            "name": name,
+            "label": label,
+            "category": category,
+            "content": active_text,
+            "default_content": default_text,
+            "is_custom": is_custom,
+        })
+    return out
+
+
+def save_prompt(name: str, content: str) -> None:
+    """Writes a user prompt override atomically and invalidates the prompt cache."""
+    defaults = _load_default_prompts()
+    if name not in defaults:
+        raise ValueError(f"Unknown prompt '{name}'.")
+    with _PROMPT_LOCK:
+        if _PROMPT_OVERRIDE_DIR is None:
+            raise RuntimeError("Prompts override directory is not configured.")
+        override_dir = _PROMPT_OVERRIDE_DIR
+    from ..storage.settings import atomic_write_text
+
+    atomic_write_text(override_dir / f"{name}.prompt", content)
+    with _PROMPT_LOCK:
+        _PROMPT_CACHE.pop(name, None)
+
+
+def reset_prompt(name: str) -> str:
+    """Deletes a user prompt override and returns the bundled default text."""
+    defaults = _load_default_prompts()
+    if name not in defaults:
+        raise ValueError(f"Unknown prompt '{name}'.")
+    with _PROMPT_LOCK:
+        override_path = _PROMPT_OVERRIDE_DIR / f"{name}.prompt" if _PROMPT_OVERRIDE_DIR else None
+        if override_path is not None and override_path.exists():
+            override_path.unlink()
+        _PROMPT_CACHE.pop(name, None)
+    return defaults[name]
 
 
 class ModelConfig(BaseModel):
@@ -115,20 +202,17 @@ class LLMClient:
         self._semaphore = threading.BoundedSemaphore(max(1, max_concurrency))
         self._lock = threading.Lock()
         self._chat_model: Any = None
+        saved_usage = settings_store.load().get("token_usage") if settings_store is not None else None
+        self._usage: dict[str, Any] = self._normalize_usage(saved_usage)
 
         if config is not None:
             self.config = config
         elif settings_store is not None:
             cfg = settings_store.load()
-            saved_key = (
-                settings_store.get_secret("llm_api_key")
-                if hasattr(settings_store, "get_secret")
-                else str(cfg.get("llm_api_key") or "").strip()
-            )
             self.config = ModelConfig(
                 base_url=str(cfg.get("llm_base_url") or _DEFAULT_BASE_URL).strip(),
                 model=str(cfg.get("llm_model_name") or _DEFAULT_MODEL).strip(),
-                api_key=SecretStr(saved_key),
+                api_key=SecretStr(settings_store.get_secret("llm_api_key")),
             )
         else:
             self.config = ModelConfig(
@@ -136,6 +220,58 @@ class LLMClient:
                 model=_DEFAULT_MODEL,
                 api_key=SecretStr(""),
             )
+
+    @staticmethod
+    def _normalize_usage(raw: Any) -> dict[str, Any]:
+        if not isinstance(raw, dict):
+            return {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "calls": 0, "by_step": {}}
+        by_step = raw.get("by_step") if isinstance(raw.get("by_step"), dict) else {}
+        return {
+            "input_tokens": int(raw.get("input_tokens") or 0),
+            "output_tokens": int(raw.get("output_tokens") or 0),
+            "total_tokens": int(raw.get("total_tokens") or 0),
+            "calls": int(raw.get("calls") or 0),
+            "by_step": dict(by_step),
+        }
+
+    def _record_usage(self, step: str, usage: dict[str, int]) -> None:
+        in_tok = int(usage.get("input_tokens") or 0)
+        out_tok = int(usage.get("output_tokens") or 0)
+        tot_tok = int(usage.get("total_tokens") or (in_tok + out_tok))
+        with self._lock:
+            self._usage["input_tokens"] += in_tok
+            self._usage["output_tokens"] += out_tok
+            self._usage["total_tokens"] += tot_tok
+            self._usage["calls"] += 1
+            step_stats = dict(self._usage["by_step"].get(step) or {"calls": 0, "total_tokens": 0})
+            step_stats["calls"] = int(step_stats.get("calls") or 0) + 1
+            step_stats["total_tokens"] = int(step_stats.get("total_tokens") or 0) + tot_tok
+            self._usage["by_step"][step] = step_stats
+            snapshot = {
+                "input_tokens": self._usage["input_tokens"],
+                "output_tokens": self._usage["output_tokens"],
+                "total_tokens": self._usage["total_tokens"],
+                "calls": self._usage["calls"],
+                "by_step": dict(self._usage["by_step"]),
+            }
+        if self._settings is not None:
+            self._settings.update({"token_usage": snapshot})
+
+    def get_usage_summary(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "input_tokens": self._usage["input_tokens"],
+                "output_tokens": self._usage["output_tokens"],
+                "total_tokens": self._usage["total_tokens"],
+                "calls": self._usage["calls"],
+                "by_step": dict(self._usage["by_step"]),
+            }
+
+    def reset_usage(self) -> None:
+        with self._lock:
+            self._usage = self._normalize_usage(None)
+        if self._settings is not None:
+            self._settings.update({"token_usage": None})
 
     @property
     def base_url(self) -> str:
@@ -172,10 +308,7 @@ class LLMClient:
                 "llm_base_url": clean_url,
                 "llm_model_name": clean_model,
             })
-            if hasattr(self._settings, "set_secret"):
-                self._settings.set_secret("llm_api_key", secret.get_secret_value())
-            else:
-                self._settings.update({"llm_api_key": secret.get_secret_value()})
+            self._settings.set_secret("llm_api_key", secret.get_secret_value())
         self.reset()
 
     def reset(self) -> None:
@@ -252,6 +385,7 @@ class LLMClient:
 
             if raw_msg is not None:
                 usage = _extract_usage(raw_msg)
+                self._record_usage(step, usage)
                 logger.info(
                     "llm step=%s model=%s attempt=%d tokens=%s",
                     step,
@@ -306,6 +440,7 @@ class LLMClient:
                 raise _convert_error(exc) from exc
 
         usage = _extract_usage(response)
+        self._record_usage(step, usage)
         logger.info("llm step=%s model=%s tokens=%s", step, self.config.model, usage)
         return response
 

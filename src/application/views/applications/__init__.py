@@ -46,6 +46,8 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         on_state_changed: Optional[Callable[[], None]] = None,
         on_require_ai: Optional[Callable[[], None]] = None,
         on_export_doc: Optional[Callable[[ApplicationRecord, Literal["resume", "cover_letter"], Literal["pdf", "docx"]], None]] = None,
+        on_generate_doc: Optional[Callable[[ApplicationRecord, Literal["resume", "cover_letter"]], None]] = None,
+        is_generating_doc: Optional[Callable[[str, Literal["resume", "cover_letter"]], bool]] = None,
     ):
         self.page = page
         self.state = state
@@ -55,6 +57,8 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         self.on_state_changed = on_state_changed
         self.on_require_ai = on_require_ai
         self.on_export_doc = on_export_doc
+        self.on_generate_doc = on_generate_doc
+        self.is_generating_doc = is_generating_doc
 
         self.search_query: str = ""
         self._search_bar = SearchBar("Search company or role", on_change=self._apply_search_query)

@@ -1,4 +1,4 @@
-"""SQLite persistence for tracked job applications with automatic JSON migration."""
+"""SQLite persistence for tracked job applications."""
 
 from __future__ import annotations
 
@@ -32,18 +32,9 @@ class ApplicationStore:
     """Persists job applications in SQLite using atomic row-level updates."""
 
     def __init__(self, path: str | Path = DEFAULT_APPS_PATH) -> None:
-        raw_path = Path(path)
-        if raw_path.suffix.lower() == ".json":
-            self._legacy_json_path: Optional[Path] = raw_path
-            self.path = raw_path.with_suffix(".db")
-        else:
-            self.path = raw_path
-            sibling = raw_path.with_suffix(".json")
-            self._legacy_json_path = sibling if sibling.exists() else None
-
+        self.path = Path(path)
         self.applications: list[ApplicationRecord] = []
         self._init_db()
-        self._maybe_migrate_json()
         self.load()
 
     def _connect(self) -> sqlite3.Connection:
@@ -57,45 +48,6 @@ class ApplicationStore:
         with self._connect() as conn:
             conn.execute(_SCHEMA)
             conn.commit()
-
-    def _maybe_migrate_json(self) -> None:
-        legacy = self._legacy_json_path
-        if legacy is None or not legacy.exists():
-            return
-        with self._connect() as conn:
-            count = conn.execute("SELECT COUNT(*) FROM applications").fetchone()[0]
-            if count > 0:
-                return
-            try:
-                raw = json.loads(legacy.read_text(encoding="utf-8"))
-                if not isinstance(raw, list) or not raw:
-                    return
-                records = [ApplicationRecord.model_validate(item) for item in raw]
-                conn.executemany(
-                    """
-                    INSERT OR REPLACE INTO applications
-                        (id, sort_order, company, role, stage, date_applied, deadline, created_at, payload)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    [
-                        (
-                            rec.id,
-                            idx,
-                            rec.company,
-                            rec.role,
-                            rec.stage,
-                            rec.date_applied,
-                            rec.deadline,
-                            rec.created_at,
-                            json.dumps(rec.model_dump(mode="json")),
-                        )
-                        for idx, rec in enumerate(records)
-                    ],
-                )
-                conn.commit()
-                logger.info("Migrated %d applications from %s into %s.", len(records), legacy, self.path)
-            except Exception as exc:
-                logger.warning("Failed to migrate legacy applications from %s: %s", legacy, exc)
 
     def _upsert_row(self, conn: sqlite3.Connection, rec: ApplicationRecord, sort_order: int) -> None:
         conn.execute(
@@ -130,32 +82,6 @@ class ApplicationStore:
         except Exception as exc:
             logger.warning("Failed to load applications from %s: %s", self.path, exc)
             self.applications = []
-
-    def save(self) -> None:
-        with self._connect() as conn:
-            conn.execute("DELETE FROM applications")
-            conn.executemany(
-                """
-                INSERT INTO applications
-                    (id, sort_order, company, role, stage, date_applied, deadline, created_at, payload)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    (
-                        rec.id,
-                        idx,
-                        rec.company,
-                        rec.role,
-                        rec.stage,
-                        rec.date_applied,
-                        rec.deadline,
-                        rec.created_at,
-                        json.dumps(rec.model_dump(mode="json")),
-                    )
-                    for idx, rec in enumerate(self.applications)
-                ],
-            )
-            conn.commit()
 
     def get(self, app_id: str) -> Optional[ApplicationRecord]:
         for app in self.applications:

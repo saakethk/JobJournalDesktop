@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-import threading
 from typing import (
     Callable,
     Literal,
@@ -17,6 +16,7 @@ from ....backend import (
     ApplicationRecord,
     StageType,
 )
+from ...ui.async_util import run_bg
 from ...ui.components import (
     format_picker_date,
     open_date_picker,
@@ -43,6 +43,14 @@ from ...ui.tokens import (
 )
 
 
+from .drawer_widgets import (
+    build_date_field,
+    build_stage_stepper,
+    deadline_countdown_text,
+    wrap_drawer,
+)
+
+
 class DetailDrawerMixin:
     def _wrap_drawer(
         self,
@@ -51,23 +59,12 @@ class DetailDrawerMixin:
         bgcolor: str = BG_CARD,
         padding: int = 26,
     ) -> ft.Control:
-        return ft.Row(
-            expand=True,
-            spacing=0,
-            controls=[
-                ft.Container(
-                    expand=True,
-                    bgcolor="#55211A14",
-                    on_click=(lambda _: on_dismiss()) if not self.busy_message else None,
-                ),
-                ft.Container(
-                    width=480,
-                    bgcolor=bgcolor,
-                    border=ft.Border.only(left=ft.BorderSide(1, BORDER)),
-                    padding=padding,
-                    content=panel,
-                ),
-            ],
+        return wrap_drawer(
+            panel,
+            on_dismiss,
+            dismiss_enabled=not self.busy_message,
+            bgcolor=bgcolor,
+            padding=padding,
         )
 
     def _open_detail(self, app_id: str) -> None:
@@ -90,87 +87,10 @@ class DetailDrawerMixin:
         self.show_snack("Application deleted.", False)
 
     def _deadline_countdown_text(self, deadline_str: str) -> Optional[str]:
-        text = (deadline_str or "").strip()
-        if not text:
-            return None
-        try:
-            due = datetime.strptime(text[:10], "%Y-%m-%d").date()
-        except ValueError:
-            return f"Deadline: {text}"
-        delta = (due - date.today()).days
-        if delta > 1:
-            return f"{delta} days until the deadline"
-        if delta == 1:
-            return "1 day until the deadline"
-        if delta == 0:
-            return "Deadline is today"
-        days_past = abs(delta)
-        return f"Deadline passed {days_past} day{'s' if days_past != 1 else ''} ago"
+        return deadline_countdown_text(deadline_str)
 
     def _build_stage_stepper(self, app: ApplicationRecord) -> ft.Control:
-        step_accent = BRAND
-        line_inactive = "#DDD3C8"
-        circle_border = "#D5C9BC"
-        active_idx = STAGES.index(app.stage) if app.stage in STAGES else -1
-
-        circle_row_controls: list[ft.Control] = []
-        label_row_controls: list[ft.Control] = []
-
-        for i, stage in enumerate(STAGES):
-            done_or_active = i <= active_idx
-            is_current = i == active_idx
-
-            if i > 0:
-                seg_done = i <= active_idx
-                circle_row_controls.append(
-                    ft.Container(
-                        expand=1,
-                        height=1.5,
-                        bgcolor=step_accent if seg_done else line_inactive,
-                        margin=ft.Margin.symmetric(horizontal=6),
-                    )
-                )
-                label_row_controls.append(ft.Container(expand=1))
-
-            circle_row_controls.append(
-                ft.Container(
-                    width=28,
-                    height=28,
-                    border_radius=RADIUS_PILL,
-                    bgcolor=step_accent if done_or_active else BG_CARD,
-                    border=None if done_or_active else ft.Border.all(1.5, circle_border),
-                    alignment=ft.Alignment(0, 0),
-                    tooltip=f"Move to {stage}",
-                    on_click=lambda _, st=stage: self._move_stage(app.id, st),
-                    content=ft.Icon(ft.Icons.CHECK, size=15, color="#FFFFFF") if done_or_active else None,
-                )
-            )
-
-            lbl_align = ft.Alignment(-1, 0) if i == 0 else (ft.Alignment(1, 0) if i == len(STAGES) - 1 else ft.Alignment(0, 0))
-            lbl_w = 56 if i in (0, len(STAGES) - 1) else 84
-            label_row_controls.append(
-                ft.Container(
-                    width=lbl_w,
-                    alignment=lbl_align,
-                    on_click=lambda _, st=stage: self._move_stage(app.id, st),
-                    content=ft.Text(
-                        stage,
-                        size=12,
-                        weight=ft.FontWeight.BOLD if is_current else ft.FontWeight.W_500,
-                        color=TEXT_PRIMARY if is_current else TEXT_MUTED,
-                        max_lines=1,
-                    ),
-                )
-            )
-
-        return ft.Column(
-            spacing=6,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[
-                ft.Row(spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=circle_row_controls),
-                ft.Row(spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER, controls=label_row_controls),
-            ],
-        )
+        return build_stage_stepper(app, self._move_stage)
 
     def _build_detail_drawer(self, app: ApplicationRecord) -> ft.Control:
         step_accent = BRAND
@@ -351,7 +271,9 @@ class DetailDrawerMixin:
         cl_ready = app.cover_letter is not None
 
         def _clean_doc_card(mode: Literal["resume", "cover_letter"], title: str, ready: bool, primary_gen: bool) -> ft.Container:
+            generating = bool(self.is_generating_doc and self.is_generating_doc(app.id, mode))
             if ready:
+                subtitle = "Tailored · Edit"
                 trailing: ft.Control = ft.Row(
                     spacing=6,
                     tight=True,
@@ -374,7 +296,24 @@ class DetailDrawerMixin:
                         ),
                     ],
                 )
+            elif generating:
+                subtitle = "Generating..."
+                trailing = ft.Row(
+                    spacing=8,
+                    tight=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Container(
+                            width=16,
+                            height=16,
+                            alignment=ft.Alignment(0, 0),
+                            content=ft.ProgressRing(width=14, height=14, stroke_width=2, color=step_accent),
+                        ),
+                        ft.Text("Generating...", size=12, weight=ft.FontWeight.W_500, color=TEXT_MUTED),
+                    ],
+                )
             else:
+                subtitle = "Not created yet"
                 trailing = ft.Button(
                     content="Generate",
                     disabled=bool(self.busy_message),
@@ -404,7 +343,7 @@ class DetailDrawerMixin:
                             controls=[
                                 ft.Text(title, size=14, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
                                 ft.Text(
-                                    "Tailored · Edit" if ready else "Not created yet",
+                                    subtitle,
                                     size=12,
                                     color=TEXT_MUTED,
                                 ),
@@ -650,110 +589,13 @@ class DetailDrawerMixin:
         bgcolor: str = BG_CARD,
         height: int = 44,
     ) -> ft.Container:
-        formatted = self._format_picker_date(value)
-        has_val = bool(formatted)
-        return ft.Container(
-            height=height,
+        return build_date_field(
+            value,
+            placeholder,
+            on_open_picker=lambda: self._open_date_picker(value, help_text, on_pick),
+            on_clear=lambda: on_pick(""),
             bgcolor=bgcolor,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_SM,
-            padding=ft.Padding.symmetric(horizontal=12),
-            on_click=lambda _: self._open_date_picker(value, help_text, on_pick),
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Text(
-                        formatted if has_val else placeholder,
-                        size=13.5,
-                        color=TEXT_PRIMARY if has_val else TEXT_MUTED,
-                        max_lines=1,
-                        overflow=ft.TextOverflow.ELLIPSIS,
-                        expand=True,
-                    ),
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_size=14,
-                        icon_color=TEXT_MUTED,
-                        tooltip="Clear date",
-                        padding=0,
-                        width=20,
-                        height=20,
-                        on_click=lambda _: on_pick(""),
-                    )
-                    if has_val
-                    else ft.Icon(ft.Icons.CALENDAR_TODAY_OUTLINED, size=15, color=TEXT_MUTED),
-                ],
-            ),
-        )
-
-    def _build_doc_card(
-        self,
-        app: ApplicationRecord,
-        mode: Literal["resume", "cover_letter"],
-        badge_text: str,
-        title: str,
-        subtitle: str,
-        ready: bool,
-        primary_generate: bool = True,
-    ) -> ft.Container:
-        if ready:
-            trailing: ft.Control = ft.Row(
-                spacing=6,
-                tight=True,
-                controls=[
-                    soft_button("PDF", on_click=lambda _: self._export_doc(app, mode, "pdf")),
-                    outline_button("DOCX", on_click=lambda _: self._export_doc(app, mode, "docx")),
-                ],
-            )
-        else:
-            btn_fn = primary_button if primary_generate else soft_button
-            trailing = btn_fn(
-                "Generate",
-                disabled=bool(self.busy_message),
-                on_click=lambda _: self._generate_and_open(app, mode),
-            )
-
-        return ft.Container(
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_MD,
-            padding=ft.Padding.symmetric(horizontal=14, vertical=12),
-            bgcolor=BG_CARD,
-            on_click=(lambda _: self.on_open_builder(app, mode)) if ready else None,
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Row(
-                        spacing=12,
-                        expand=True,
-                        controls=[
-                            ft.Container(
-                                width=38,
-                                height=38,
-                                border_radius=RADIUS_SM,
-                                bgcolor=BG_TINT if ready else BG_SUBTLE,
-                                alignment=ft.Alignment(0, 0),
-                                content=ft.Text(
-                                    badge_text,
-                                    size=11,
-                                    weight=ft.FontWeight.BOLD,
-                                    color=ACCENT_DARK if ready else TEXT_MUTED,
-                                ),
-                            ),
-                            ft.Column(
-                                spacing=2,
-                                expand=True,
-                                controls=[
-                                    ft.Text(title, size=13.5, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
-                                    ft.Text(subtitle, size=11.5, color=TEXT_MUTED),
-                                ],
-                            ),
-                        ],
-                    ),
-                    trailing,
-                ],
-            ),
+            height=height,
         )
 
     def _generate_and_open(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"]) -> None:
@@ -763,28 +605,38 @@ class DetailDrawerMixin:
             else:
                 self.show_snack("Connect an AI model in Settings first.", True)
             return
-        self._set_progress("Preparing document generator...")
 
-        def _worker():
-            try:
-                if mode == "resume":
-                    _, msg, _ = self.state.generate_resume(app, on_progress=self._set_progress)
-                else:
-                    _, msg, _ = self.state.generate_cover_letter(app, on_progress=self._set_progress)
-                self.busy_message = None
-                self.on_open_builder(app, mode)
-                self.show_snack(msg, False)
-            except Exception as exc:
-                self.busy_message = None
-                self.refresh()
-                self.safe_update()
-                show_error_dialog(
-                    self.page,
-                    f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
-                    str(exc),
-                )
+        self.selected_app_id = None
+        self.busy_message = None
+        self._notify_shell()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        if self.on_generate_doc is not None:
+            self.on_generate_doc(app, mode)
+            return
+
+        def _work() -> str:
+            if mode == "resume":
+                _, msg, _ = self.state.generate_resume(app, on_progress=self._set_progress)
+            else:
+                _, msg, _ = self.state.generate_cover_letter(app, on_progress=self._set_progress)
+            return msg
+
+        def _on_done(msg: str) -> None:
+            self.busy_message = None
+            self.on_open_builder(app, mode)
+            self.show_snack(msg, False)
+
+        def _on_error(exc: Exception) -> None:
+            self.busy_message = None
+            self.refresh()
+            self.safe_update()
+            show_error_dialog(
+                self.page,
+                f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
+                str(exc),
+            )
+
+        run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)
 
     def _export_doc(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"], fmt: Literal["pdf", "docx"]) -> None:
         if self.on_export_doc is not None:

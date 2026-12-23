@@ -99,28 +99,21 @@ class _FakeRawMem:
 class TestModelsAndPersistence(unittest.TestCase):
     def test_application_round_trip_preserves_unknown_fields(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            json_path = Path(tmp) / "apps.json"
-            raw = [
-                {
-                    "id": "app_1",
-                    "company": "Acme",
-                    "role": "SWE",
-                    "stage": "Saved",
-                    "custom_future_field": {"nested": True},
-                }
-            ]
-            json_path.write_text(json.dumps(raw), encoding="utf-8")
+            db_path = Path(tmp) / "apps.db"
+            store = ApplicationStore(db_path)
+            rec = ApplicationRecord.model_validate({
+                "id": "app_1",
+                "company": "Acme",
+                "role": "SWE",
+                "stage": "Saved",
+                "custom_future_field": {"nested": True},
+            })
+            store.add(rec)
 
-            store = ApplicationStore(json_path)
-            self.assertEqual(store.path, json_path.with_suffix(".db"))
-            self.assertTrue(store.path.exists())
-            self.assertEqual(len(store.applications), 1)
-
-            rec = store.applications[0]
             rec.stage = "Applied"
             store.update(rec)
 
-            reloaded = ApplicationStore(store.path)
+            reloaded = ApplicationStore(db_path)
             self.assertEqual(len(reloaded.applications), 1)
             self.assertEqual(reloaded.applications[0].stage, "Applied")
             self.assertEqual(
@@ -129,63 +122,59 @@ class TestModelsAndPersistence(unittest.TestCase):
             )
 
             reloaded.add(ApplicationRecord(id="app_2", company="Beta", role="ML"))
-            self.assertEqual([a.id for a in ApplicationStore(store.path).applications], ["app_2", "app_1"])
+            self.assertEqual([a.id for a in ApplicationStore(db_path).applications], ["app_2", "app_1"])
 
             reloaded.delete("app_1")
-            self.assertEqual([a.id for a in ApplicationStore(store.path).applications], ["app_2"])
+            self.assertEqual([a.id for a in ApplicationStore(db_path).applications], ["app_2"])
 
-    def test_settings_migrates_api_key_to_keychain_and_never_writes_plaintext(self) -> None:
+    def test_settings_stores_secrets_only_in_keychain(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
-            path.write_text(
-                json.dumps({"llm_base_url": "https://api.example.com/v1", "llm_model_name": "m1", "llm_api_key": "sk-test"}),
-                encoding="utf-8",
-            )
             fake_kr = _FakeKeyring()
             store = SettingsStore(path, secrets=SecretStore(backend=fake_kr))
-
-            cfg = store.load()
-            self.assertNotIn("llm_api_key", cfg)
+            store.update({"llm_base_url": "https://api.example.com/v1", "llm_model_name": "m1"})
+            self.assertTrue(store.set_secret("llm_api_key", "sk-test"))
             self.assertEqual(store.get_secret("llm_api_key"), "sk-test")
-            on_disk = json.loads(path.read_text(encoding="utf-8"))
-            self.assertNotIn("llm_api_key", on_disk)
+            self.assertNotIn("llm_api_key", json.loads(path.read_text(encoding="utf-8")))
 
-            # Failing keyring must NOT fall back to plaintext on disk.
+            # Failing keyring keeps secret in session memory only, never on disk.
             fail_path = Path(tmp) / "settings_fail.json"
             fail_store = SettingsStore(fail_path, secrets=SecretStore(backend=_FakeKeyring(fail=True)))
-            fail_store.update({"llm_base_url": "https://api.example.com/v1", "llm_api_key": "sk-session"})
+            fail_store.update({"llm_base_url": "https://api.example.com/v1"})
+            self.assertFalse(fail_store.set_secret("llm_api_key", "sk-session"))
             self.assertEqual(fail_store.get_secret("llm_api_key"), "sk-session")
             self.assertNotIn("llm_api_key", json.loads(fail_path.read_text(encoding="utf-8")))
 
-    def test_resume_infers_missing_kind_and_serializes_plain_json(self) -> None:
-        legacy = {
-            "header": {"name": "Jane Doe", "links": {"Site": "https://example.com"}},
-            "sections": [
-                {
-                    "title": "Experience",
-                    "items": [
-                        {
-                            "id": "exp_1",
-                            "title": "Engineer",
-                            "company": "Acme",
-                            "location": "Remote",
-                            "start_date": "2024-01",
-                            "end_date": "Present",
-                            "bullets": ["Built APIs"],
-                        }
+    def test_resume_round_trips_plain_json(self) -> None:
+        resume = Resume(
+            header=Header(name="Jane Doe", links={"Site": "https://example.com"}),
+            sections=[
+                Section(
+                    title="Experience",
+                    items=[
+                        ExpItem(
+                            id="exp_1",
+                            title="Engineer",
+                            company="Acme",
+                            location="Remote",
+                            start_date="2024-01",
+                            end_date="Present",
+                            bullets=["Built APIs"],
+                        )
                     ],
-                },
-                {
-                    "title": "Skills",
-                    "items": [{"title": "Languages", "items": ["Python"]}],
-                },
+                ),
+                Section(
+                    title="Skills",
+                    items=[SkillItem(title="Languages", items=["Python"])],
+                ),
             ],
-        }
-        resume = Resume.model_validate(legacy)
+        )
         dumped = resume.to_dict()
+        reloaded = Resume.model_validate(dumped)
         self.assertEqual(dumped["sections"][0]["items"][0]["_kind"], "ExpItem")
         self.assertEqual(dumped["sections"][1]["items"][0]["_kind"], "SkillItem")
         self.assertIsInstance(dumped["header"]["links"]["Site"], str)
+        self.assertEqual(reloaded.header.name, "Jane Doe")
 
     def test_api_layering_has_no_flet_or_application_imports(self) -> None:
         backend_dir = Path("src/backend")
@@ -433,6 +422,33 @@ class TestResumeGraph(unittest.TestCase):
             )
             with self.assertRaises(AIConfigError):
                 api.parse_job_description("Software Engineer at Acme")
+
+    def test_prompt_override_and_reset(self) -> None:
+        from src.backend.ai.client import load_prompt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "apps.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            prompts = api.list_prompts()
+            self.assertEqual(len(prompts), 8)
+            orig = next(p for p in prompts if p["name"] == "job_desc")
+            self.assertFalse(orig["is_custom"])
+
+            api.save_prompt("job_desc", "Custom parser instructions")
+            self.assertEqual(load_prompt("job_desc"), "Custom parser instructions")
+            updated = next(p for p in api.list_prompts() if p["name"] == "job_desc")
+            self.assertTrue(updated["is_custom"])
+
+            restored = api.reset_prompt("job_desc")
+            self.assertEqual(restored, orig["default_content"])
+            self.assertEqual(load_prompt("job_desc"), orig["default_content"])
+            after = next(p for p in api.list_prompts() if p["name"] == "job_desc")
+            self.assertFalse(after["is_custom"])
 
 
 if __name__ == "__main__":

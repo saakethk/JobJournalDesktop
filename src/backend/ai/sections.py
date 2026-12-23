@@ -214,7 +214,7 @@ def build_projects(
     ranker: LLMRanker,
     *,
     excluded_ids: set[str],
-    max_items: int = 6,
+    max_items: int = 4,
 ) -> Optional[Section]:
     items: list[ProjectItem] = []
     for ranked in ranker.rank_exps(desc, raw_mem.get_category("project")):

@@ -1,6 +1,14 @@
 """AI layer: single LLMClient, ranking, section builders, cover letter, and LangGraph DAG."""
 
-from .client import LLMClient, ModelConfig, load_prompt
+from .client import (
+    LLMClient,
+    ModelConfig,
+    list_prompts,
+    load_prompt,
+    reset_prompt,
+    save_prompt,
+    set_prompts_override_dir,
+)
 from .cover_letter import generate_cover_letter_doc
 from .graph import ResumeRuntime, compile_resume_graph, run_resume_graph
 from .ranker import LLMRanker

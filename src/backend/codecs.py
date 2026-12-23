@@ -1,45 +1,14 @@
-"""Serialization codecs and display formatting helpers for documents."""
+"""Formatting and text helpers for documents and exports."""
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from datetime import date, datetime
 import re
 from typing import Any, Optional
 
-from .types import (
-    CoverLetter,
-    EducationItem,
-    ExpItem,
-    Header,
-    ProjectItem,
-    Resume,
-    Section,
-    SkillItem,
-)
-
 
 def slugify(text: str, fallback: str = "item") -> str:
     return re.sub(r"[^a-z0-9]+", "_", (text or "").lower()).strip("_") or fallback
-
-
-def serialize_dt(val: Any) -> Any:
-    if isinstance(val, (datetime, date)):
-        return val.isoformat()
-    return val
-
-
-def deserialize_dt(val: Any) -> Any:
-    if isinstance(val, str):
-        text = val.strip()
-        if text.lower() == "present":
-            return "Present"
-        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d", "%Y-%m"):
-            try:
-                return datetime.strptime(text[:19], fmt)
-            except ValueError:
-                continue
-    return val
 
 
 def fmt_display_date(val: Any) -> str:
@@ -58,24 +27,6 @@ def fmt_display_date(val: Any) -> str:
     if isinstance(val, (datetime, date)):
         return val.strftime("%b %Y")
     return str(val)
-
-
-def resume_to_dict(resume: Resume) -> dict[str, Any]:
-    """Serializes a Resume model into JSON-safe dictionaries."""
-    return resume.to_dict()
-
-
-def resume_from_dict(data: dict[str, Any]) -> Resume:
-    """Reconstructs a Resume model from serialized JSON dictionaries."""
-    return Resume.from_dict(data)
-
-
-def cover_letter_to_dict(cl: CoverLetter) -> dict[str, Any]:
-    return cl.to_dict()
-
-
-def cover_letter_from_dict(data: dict[str, Any]) -> CoverLetter:
-    return CoverLetter.from_dict(data)
 
 
 def extract_resume_exp_ids(resume_dict: Optional[dict[str, Any]]) -> list[str]:

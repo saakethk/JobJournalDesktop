@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import threading
 from typing import Callable, Optional
 
 import flet as ft
 
 from ...backend import DeviceCodeRes, JobJournalAPI
+from ..ui.async_util import run_bg
 from ..ui.components import (
     bare_input,
     compact_box,
@@ -43,6 +43,8 @@ class SettingsView:
         on_state_changed: Optional[Callable[[], None]] = None,
         on_choose_dir: Optional[Callable[[], None]] = None,
         on_reset_dir: Optional[Callable[[], None]] = None,
+        on_choose_apps_dir: Optional[Callable[[], None]] = None,
+        on_reset_apps_dir: Optional[Callable[[], None]] = None,
     ):
         self.page = page
         self.state = state
@@ -51,6 +53,8 @@ class SettingsView:
         self.on_state_changed = on_state_changed
         self.on_choose_dir = on_choose_dir
         self.on_reset_dir = on_reset_dir
+        self.on_choose_apps_dir = on_choose_apps_dir
+        self.on_reset_apps_dir = on_reset_apps_dir
 
         self._ai_testing: bool = False
         self._ai_test_status: str = ""
@@ -62,6 +66,8 @@ class SettingsView:
         self.github_status: str = ""
         self.github_busy: bool = False
         self.device_code: Optional[DeviceCodeRes] = None
+        self._expanded_prompt: Optional[str] = None
+        self._advanced_open: bool = False
 
         self.root = ft.Container(expand=True, bgcolor=BG_CARD)
         self.refresh()
@@ -83,8 +89,8 @@ class SettingsView:
         self.refresh()
         self.safe_update()
 
-        def _worker() -> None:
-            ok, msg = self.state.connect_ai_endpoint()
+        def _on_done(result: tuple[bool, str]) -> None:
+            ok, msg = result
             self._ai_testing = False
             self._ai_test_ok = ok
             self._ai_test_status = msg
@@ -92,7 +98,15 @@ class SettingsView:
             self.refresh()
             self.safe_update()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _on_error(exc: Exception) -> None:
+            self._ai_testing = False
+            self._ai_test_ok = False
+            self._ai_test_status = str(exc)
+            self.show_snack(self._ai_test_status, True)
+            self.refresh()
+            self.safe_update()
+
+        run_bg(self.page, self.state.connect_ai_endpoint, on_done=_on_done, on_error=_on_error)
 
     def _build_folder_section(self) -> ft.Control:
         _, display_path = self.state.get_experiences_dir_display()
@@ -117,6 +131,43 @@ class SettingsView:
                             ft.Icon(ft.Icons.FOLDER_OUTLINED, size=16, color=TEXT_MUTED),
                             ft.Text(
                                 display_path,
+                                size=13,
+                                color=TEXT_PRIMARY,
+                                selectable=True,
+                                expand=True,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                            *actions,
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+    def _build_apps_folder_section(self) -> ft.Control:
+        _, display_path = self.state.get_apps_dir_display()
+        actions: list[ft.Control] = []
+        if self.on_reset_apps_dir and not self.state.is_default_apps_dir():
+            actions.append(outline_button("Reset", on_click=lambda _: self.on_reset_apps_dir()))
+        if self.on_choose_apps_dir:
+            actions.append(
+                soft_action_button("Change", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=lambda _: self.on_choose_apps_dir())
+            )
+        return ft.Container(
+            padding=ft.Padding.only(top=20, bottom=20),
+            content=ft.Column(
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    micro_label("Applications Database Folder"),
+                    ft.Row(
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Icon(ft.Icons.STORAGE_OUTLINED, size=16, color=TEXT_MUTED),
+                            ft.Text(
+                                f"{display_path}/applications.db",
                                 size=13,
                                 color=TEXT_PRIMARY,
                                 selectable=True,
@@ -403,6 +454,231 @@ class SettingsView:
             content=ft.Column(spacing=6, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=items),
         )
 
+    def _toggle_advanced(self) -> None:
+        self._advanced_open = not self._advanced_open
+        if not self._advanced_open:
+            self._expanded_prompt = None
+        self.refresh()
+        self.safe_update()
+
+    def _toggle_prompt(self, name: str) -> None:
+        self._expanded_prompt = None if self._expanded_prompt == name else name
+        self.refresh()
+        self.safe_update()
+
+    def _build_prompts_section(self) -> ft.Control:
+        prompts = self.state.list_prompts()
+        rows: list[ft.Control] = []
+        for entry in prompts:
+            name = entry["name"]
+            expanded = self._expanded_prompt == name
+            is_custom = bool(entry["is_custom"])
+            draft = [entry["content"]]
+
+            badge_controls: list[ft.Control] = []
+            if is_custom:
+                badge_controls.append(
+                    ft.Container(
+                        bgcolor=PEACH_BG,
+                        border_radius=RADIUS_SM,
+                        padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+                        content=ft.Text("Custom", size=10.5, weight=ft.FontWeight.W_600, color=BRAND),
+                    )
+                )
+
+            header_row = ft.Container(
+                padding=ft.Padding.symmetric(vertical=9, horizontal=2),
+                on_click=lambda _, n=name: self._toggle_prompt(n),
+                content=ft.Row(
+                    spacing=8,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.KEYBOARD_ARROW_DOWN if expanded else ft.Icons.KEYBOARD_ARROW_RIGHT,
+                            size=16,
+                            color=TEXT_MUTED,
+                        ),
+                        ft.Text(entry["label"], size=13, weight=ft.FontWeight.W_500, color=TEXT_PRIMARY, expand=True),
+                        ft.Text(entry["category"], size=11.5, color=TEXT_MUTED),
+                        *badge_controls,
+                    ],
+                ),
+            )
+            rows.append(header_row)
+
+            if expanded:
+                def _save(_, n=name, d=draft):
+                    try:
+                        self.state.save_prompt(n, d[0])
+                        self._status_label.value = "Saved"
+                        self.show_snack("Prompt saved.", False)
+                        self.refresh()
+                        self.safe_update()
+                    except Exception as exc:
+                        self.show_snack(f"Could not save prompt: {exc}", True)
+
+                def _reset(_, n=name):
+                    try:
+                        self.state.reset_prompt(n)
+                        self.show_snack("Prompt reset to default.", False)
+                        self.refresh()
+                        self.safe_update()
+                    except Exception as exc:
+                        self.show_snack(f"Could not reset prompt: {exc}", True)
+
+                actions: list[ft.Control] = []
+                if is_custom:
+                    actions.append(outline_button("Reset to default", on_click=_reset))
+                actions.append(soft_action_button("Save prompt", on_click=_save))
+
+                editor = ft.Container(
+                    bgcolor=SURFACE_SOFT,
+                    border=ft.Border.all(1, BORDER),
+                    border_radius=RADIUS_SM,
+                    padding=ft.Padding.all(10),
+                    margin=ft.Margin.only(bottom=8),
+                    content=ft.Column(
+                        spacing=8,
+                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            ft.TextField(
+                                value=entry["content"],
+                                multiline=True,
+                                min_lines=6,
+                                max_lines=14,
+                                text_size=12,
+                                bgcolor=BG_CARD,
+                                border_color=BORDER,
+                                on_change=lambda e, d=draft: d.__setitem__(0, e.control.value or ""),
+                            ),
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.END,
+                                spacing=8,
+                                controls=actions,
+                            ),
+                        ],
+                    ),
+                )
+                rows.append(editor)
+            rows.append(ft.Divider(height=1, color=BORDER))
+
+        toggle = ft.Container(
+            padding=ft.Padding.symmetric(vertical=4),
+            on_click=lambda _: self._toggle_advanced(),
+            content=ft.Row(
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.KEYBOARD_ARROW_DOWN if self._advanced_open else ft.Icons.KEYBOARD_ARROW_RIGHT,
+                        size=16,
+                        color=TEXT_MUTED,
+                    ),
+                    micro_label("Advanced"),
+                ],
+            ),
+        )
+
+        section_controls: list[ft.Control] = [toggle]
+        if self._advanced_open:
+            usage = self.state.get_token_usage()
+            total_calls = int(usage.get("calls") or 0)
+            in_tok = int(usage.get("input_tokens") or 0)
+            out_tok = int(usage.get("output_tokens") or 0)
+            tot_tok = int(usage.get("total_tokens") or 0)
+            by_step: dict = usage.get("by_step") or {}
+
+            def _reset_usage(_) -> None:
+                self.state.reset_token_usage()
+                self.show_snack("Token usage reset.", False)
+                self.refresh()
+                self.safe_update()
+
+            usage_header_actions: list[ft.Control] = []
+            if total_calls > 0:
+                usage_header_actions.append(outline_button("Reset", on_click=_reset_usage))
+
+            usage_details: list[ft.Control] = [
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Column(
+                            spacing=2,
+                            controls=[
+                                ft.Text("Token Usage", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                                ft.Text(
+                                    f"{total_calls:,} calls · {in_tok:,} in · {out_tok:,} out · {tot_tok:,} total",
+                                    size=12,
+                                    color=TEXT_MUTED,
+                                ),
+                            ],
+                        ),
+                        *usage_header_actions,
+                    ],
+                )
+            ]
+            if by_step:
+                step_rows = [
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Text(str(step_name), size=11.5, color=TEXT_SECONDARY),
+                            ft.Text(
+                                f"{int(info.get('calls') or 0):,} calls · {int(info.get('total_tokens') or 0):,} tok",
+                                size=11.5,
+                                color=TEXT_MUTED,
+                            ),
+                        ],
+                    )
+                    for step_name, info in sorted(
+                        by_step.items(),
+                        key=lambda kv: int((kv[1] or {}).get("total_tokens") or 0),
+                        reverse=True,
+                    )
+                ]
+                usage_details.append(
+                    ft.Container(
+                        bgcolor=SURFACE_SOFT,
+                        border=ft.Border.all(1, BORDER),
+                        border_radius=RADIUS_SM,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                        content=ft.Column(spacing=4, tight=True, controls=step_rows),
+                    )
+                )
+
+            section_controls.append(
+                ft.Container(
+                    padding=ft.Padding.only(top=6, bottom=10),
+                    content=ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=usage_details),
+                )
+            )
+            section_controls.append(ft.Divider(height=1, color=BORDER))
+            section_controls.append(
+                ft.Column(
+                    spacing=2,
+                    controls=[
+                        ft.Text("Prompts", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                        ft.Text(
+                            "Customize the system prompts used for parsing, ranking, and writing.",
+                            size=12,
+                            color=TEXT_MUTED,
+                        ),
+                    ],
+                )
+            )
+            section_controls.append(ft.Container(height=4))
+            section_controls.extend(rows)
+
+        return ft.Container(
+            padding=ft.Padding.only(top=20, bottom=20),
+            content=ft.Column(
+                spacing=6,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=section_controls,
+            ),
+        )
+
     def refresh(self) -> None:
         header = ft.Container(
             bgcolor=BG_CARD,
@@ -423,9 +699,13 @@ class SettingsView:
             controls=[
                 self._build_folder_section(),
                 ft.Divider(height=1, color=BORDER),
+                self._build_apps_folder_section(),
+                ft.Divider(height=1, color=BORDER),
                 self._build_ai_section(),
                 ft.Divider(height=1, color=BORDER),
                 self._build_github_section(),
+                ft.Divider(height=1, color=BORDER),
+                self._build_prompts_section(),
                 ft.Container(height=28),
             ],
         )
@@ -461,29 +741,33 @@ class SettingsView:
         self.refresh()
         self.safe_update()
 
-        def _worker() -> None:
-            try:
-                for event in self.state.authenticate_github():
-                    if isinstance(event, DeviceCodeRes):
-                        self.device_code = event
-                        self.github_status = "Waiting for you to authorize in your browser..."
-                    else:
-                        self.github_status = str(event)
-                    self.refresh()
-                    self.safe_update()
-                self.device_code = None
-                self.github_busy = False
-                self.github_status = ""
-                self.show_snack("GitHub authentication complete.", False)
-            except Exception as exc:
-                self.device_code = None
-                self.github_busy = False
-                self.github_status = f"Auth failed: {exc}"
-                self.show_snack(self.github_status, True)
+        def _work() -> None:
+            for event in self.state.authenticate_github():
+                if isinstance(event, DeviceCodeRes):
+                    self.device_code = event
+                    self.github_status = "Waiting for you to authorize in your browser..."
+                else:
+                    self.github_status = str(event)
+                self.refresh()
+                self.safe_update()
+
+        def _on_done(_) -> None:
+            self.device_code = None
+            self.github_busy = False
+            self.github_status = ""
+            self.show_snack("GitHub authentication complete.", False)
             self.refresh()
             self.safe_update()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _on_error(exc: Exception) -> None:
+            self.device_code = None
+            self.github_busy = False
+            self.github_status = f"Auth failed: {exc}"
+            self.show_snack(self.github_status, True)
+            self.refresh()
+            self.safe_update()
+
+        run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)
 
     def _sync_github(self, push: bool) -> None:
         repo = self.github_repo.strip()
@@ -496,27 +780,32 @@ class SettingsView:
         self.refresh()
         self.safe_update()
 
-        def _worker() -> None:
-            try:
-                if push:
-                    res = self.state.push_to_github(repo=repo, owner=owner)
-                    if res.up_to_date:
-                        self.github_status = f"{res.owner}/{res.repo} ({res.branch}) is already up to date."
-                    else:
-                        self.github_status = (
-                            f"Synced to {res.owner}/{res.repo} ({res.branch}): "
-                            f"{len(res.updated_files)} updated, {len(res.deleted_files)} deleted."
-                        )
-                else:
-                    self.state.pull_from_github(repo=repo, owner=owner)
-                    self.github_status = f"Pulled {len(self.state.list_experiences())} experiences from {repo}."
-                    self._notify()
-                self.show_snack(self.github_status, False)
-            except Exception as exc:
-                self.github_status = f"GitHub sync failed: {exc}"
-                self.show_snack(self.github_status, True)
+        def _work() -> str:
+            if push:
+                res = self.state.push_to_github(repo=repo, owner=owner)
+                if res.up_to_date:
+                    return f"{res.owner}/{res.repo} ({res.branch}) is already up to date."
+                return (
+                    f"Synced to {res.owner}/{res.repo} ({res.branch}): "
+                    f"{len(res.updated_files)} updated, {len(res.deleted_files)} deleted."
+                )
+            self.state.pull_from_github(repo=repo, owner=owner)
+            return f"Pulled {len(self.state.list_experiences())} experiences from {repo}."
+
+        def _on_done(status: str) -> None:
+            self.github_status = status
+            if not push:
+                self._notify()
+            self.show_snack(self.github_status, False)
             self.github_busy = False
             self.refresh()
             self.safe_update()
 
-        threading.Thread(target=_worker, daemon=True).start()
+        def _on_error(exc: Exception) -> None:
+            self.github_status = f"GitHub sync failed: {exc}"
+            self.show_snack(self.github_status, True)
+            self.github_busy = False
+            self.refresh()
+            self.safe_update()
+
+        run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)
