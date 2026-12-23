@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
+import unittest
 from datetime import date, timedelta
 from types import SimpleNamespace
-import unittest
 
 from pydantic import SecretStr
-
 from src.backend.ai.agent import DocumentAgent
 from src.backend.ai.agent.letter_ops import ReplaceCoverLetter
 from src.backend.ai.agent.resume_ops import (

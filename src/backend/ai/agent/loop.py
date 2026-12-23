@@ -8,9 +8,9 @@ Graph topology (easy to extend with plan/verify nodes later):
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import logging
+from dataclasses import dataclass
 from typing import Any, Callable, Optional, Protocol, TypedDict, runtime_checkable
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -21,7 +21,7 @@ from ...errors import AIError
 from ...models import ApplicationRecord, CoverLetter, DocumentMode, Resume
 from ..client import LLMClient, load_prompt
 from .letter_ops import LETTER_OPS
-from .library_ops import GetCurrentDocument, GetJobContext, READ_OPS
+from .library_ops import READ_OPS, GetCurrentDocument, GetJobContext
 from .resume_ops import RESUME_OPS
 
 logger = logging.getLogger(__name__)

@@ -7,9 +7,9 @@ Saved models use ``extra="allow"`` so unknown fields survive load/save cycles.
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Annotated, Any, Callable, Literal, Optional, Union
-import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 

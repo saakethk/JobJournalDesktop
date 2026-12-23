@@ -1,17 +1,17 @@
 """ Defines main class interface for reading and writing memory """
 
-from datetime import datetime
 import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
-from typing import Any, Optional
 from collections.abc import Generator
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
 
-from .models import ExpDoc, ExpTypes, Meta
 from ...github import Github
 from ...github.models import DeviceCodeRes, SuccessAuthStatus, UpdateRepoResult
+from .models import ExpDoc, ExpTypes, Meta
 
 
 class Memory:

@@ -1,21 +1,28 @@
 
-from pathlib import Path
-from typing import Optional
-from collections.abc import Generator
-import requests
-from datetime import datetime, timedelta
-import time
-from contextlib import contextmanager
 import base64
 import hashlib
+import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Optional
+
+import requests
 
 from .models import (
-    AuthStatus, AuthFile, DeviceCodeRes,
-    SuccessAuthStatus, RetryGithubError,
-    NewRepoResult, ReadRepoResult,
-    UpdateRepoResult, InternalGithubError,
+    AuthFile,
+    AuthStatus,
+    DeviceCodeRes,
+    InternalGithubError,
+    NewRepoResult,
+    ReadRepoResult,
     RepoContentItem,
+    RetryGithubError,
+    SuccessAuthStatus,
+    UpdateRepoResult,
 )
+
 
 class Github:
     """Client for GitHub OAuth device-flow authentication and repository operations."""

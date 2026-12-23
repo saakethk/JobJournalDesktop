@@ -2,6 +2,6 @@
 
 from .github import Github
 
-__ALL__ = [
+__all__ = [
     "Github"
 ]

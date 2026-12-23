@@ -30,7 +30,11 @@ __all__ = [
     "compile_resume_graph",
     "extract_deadline",
     "generate_cover_letter_doc",
+    "list_prompts",
     "load_prompt",
     "parse_job_description",
+    "reset_prompt",
     "run_resume_graph",
+    "save_prompt",
+    "set_prompts_override_dir",
 ]

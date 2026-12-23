@@ -2,25 +2,25 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
 import json
-from pathlib import Path
 import shutil
+from collections.abc import Generator
+from pathlib import Path
 from typing import Any, Optional
 
-from .experiences import Memory
+from ..codecs import slugify
 from ..github import Github
 from ..github.models import DeviceCodeRes as GhDeviceCodeRes
+from ..models import CATEGORY_FOLDER_MAP, DeviceCodeRes, ExpDoc, ExpMeta, UpdateRepoResult
+from .experiences import Memory
 from .experiences.models import (
     CompanyMeta,
     EducationMeta,
-    ExpDoc as MemExpDoc,
     ExtracurricularMeta,
-    Meta as MemMeta,
     ProjectMeta,
 )
-from ..codecs import slugify
-from ..models import CATEGORY_FOLDER_MAP, DeviceCodeRes, ExpDoc, ExpMeta, UpdateRepoResult
+from .experiences.models import ExpDoc as MemExpDoc
+from .experiences.models import Meta as MemMeta
 from .settings import DEFAULT_AUTH_PATH, DEFAULT_EXPERIENCES_DIR
 
 

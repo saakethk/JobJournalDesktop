@@ -5,16 +5,16 @@ from __future__ import annotations
 import ast
 import json
 import os
-from pathlib import Path
 import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from pydantic import SecretStr
-
 from src.backend.ai.agent import DocumentAgent
+from src.backend.ai.agent.letter_ops import InsertParagraph, RemoveParagraph, UpdateParagraph
 from src.backend.ai.agent.resume_ops import (
     AddExperienceBullet,
     RemoveExperienceBullet,
@@ -22,7 +22,6 @@ from src.backend.ai.agent.resume_ops import (
     UpdateExperienceBullet,
     UpdateSkills,
 )
-from src.backend.ai.agent.letter_ops import InsertParagraph, RemoveParagraph, UpdateParagraph
 from src.backend.ai.client import LLMClient, ModelConfig
 from src.backend.ai.graph import run_resume_graph
 from src.backend.ai.ranker import LLMRanker
@@ -32,12 +31,10 @@ from src.backend.errors import AIConfigError, AIError, AIRateLimitError
 from src.backend.models import (
     ApplicationRecord,
     CoverLetter,
-    EducationItem,
     ExpDoc,
     ExpItem,
     ExpMeta,
     Header,
-    ProjectItem,
     Resume,
     Section,
     SkillItem,

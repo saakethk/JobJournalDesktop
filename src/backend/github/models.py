@@ -1,12 +1,9 @@
 """ Schemas for interfacing with Github """
 
-from pydantic import BaseModel, HttpUrl, Field
 from enum import StrEnum
 from typing import Literal, Optional
-from collections.abc import Generator
-from contextlib import contextmanager
-from datetime import datetime, timedelta
-from pathlib import Path
+
+from pydantic import BaseModel, Field, HttpUrl
 
 # ERROR DEFINITION
 
@@ -37,7 +34,7 @@ class AuthStatus(StrEnum):
     INCORRECT_DEVICE_CODE = "incorrect_device_code"
     ACCESS_DENIED = "access_denied"
     DEVICE_FLOW_DISABLED = "device_flow_disabled"
-    
+
 class SuccessAuthStatus(BaseModel):
     access_token: str
     refresh_token: str

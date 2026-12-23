@@ -12,12 +12,13 @@ from .codecs import (
 )
 from .errors import AIAuthError, AIConfigError, AIError, AIRateLimitError, BackendError, StorageError
 from .models import (
-    ApplicationRecord,
     CATEGORY_FOLDER_MAP,
+    EXP_TYPES,
+    STAGES,
+    ApplicationRecord,
     CoverLetter,
     DeviceCodeRes,
     DocumentMode,
-    EXP_TYPES,
     EducationItem,
     ExpDoc,
     ExpItem,
@@ -27,7 +28,6 @@ from .models import (
     ProgressCallback,
     ProjectItem,
     Resume,
-    STAGES,
     Section,
     SkillItem,
     StageType,
@@ -36,12 +36,12 @@ from .models import (
     make_id,
 )
 from .storage import (
-    ApplicationStore,
     DEFAULT_APPS_PATH,
     DEFAULT_AUTH_PATH,
     DEFAULT_EXPERIENCES_DIR,
     DEFAULT_OUTPUT_DIR,
     DEFAULT_SETTINGS_PATH,
+    ApplicationStore,
     MemoryStore,
     SettingsStore,
 )

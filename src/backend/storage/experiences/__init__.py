@@ -1,9 +1,9 @@
 """ Submodule to deal with reading and writing memory """
 
-from .models import ExpDoc, get_exp_types, ExpTypes
 from .memory import Memory
+from .models import ExpDoc, ExpTypes, get_exp_types
 
-__ALL__ = [
+__all__ = [
     "ExpDoc",
     "Memory",
     "get_exp_types",

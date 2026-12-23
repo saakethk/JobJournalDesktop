@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
 import docx
 import pymupdf
-
 from src.backend.api import JobJournalAPI
 from src.backend.models import (
     ApplicationRecord,

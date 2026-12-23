@@ -1,9 +1,11 @@
 """ Defines the typing models for different forms of experiences"""
 
 from __future__ import annotations
-from typing import Literal, Optional, Any, get_args
-from pydantic import BaseModel, Field
+
 import re
+from typing import Literal, Optional, get_args
+
+from pydantic import BaseModel
 
 ExpTypes = Literal["course", "extracurricular", "team", "project", "education", "personal education", "work"]
 
@@ -94,4 +96,3 @@ class ExpDoc(BaseModel):
 
         super().__init__(id=id, metadata=Meta(raw_metadata), content=content, **kwargs)
 
-        
