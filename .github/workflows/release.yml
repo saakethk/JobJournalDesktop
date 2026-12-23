@@ -69,11 +69,11 @@ jobs:
 
       - name: Build macos bundle
         if: matrix.platform == 'macos'
-        run: flet build macos --yes --arch arm64 --project "Job Journal"
+        run: flet build macos --yes --arch arm64 --module-name src.__main__ --project "Job Journal"
 
       - name: Build ${{ matrix.platform }} bundle
         if: matrix.platform != 'macos'
-        run: flet build ${{ matrix.platform }} --yes --project "Job Journal"
+        run: flet build ${{ matrix.platform }} --yes --module-name src.__main__ --project "Job Journal"
 
       - name: Package macOS DMG (ad-hoc signed)
         if: matrix.platform == 'macos'

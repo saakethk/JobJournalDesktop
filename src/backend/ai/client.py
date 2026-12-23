@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal", "[::1]")
-_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-_DEFAULT_MODEL = "gemini-2.5-flash"
+_DEFAULT_BASE_URL = ""
+_DEFAULT_MODEL = ""
 _MAX_CONCURRENCY = 2
 _MAX_RETRIES = 3
 
