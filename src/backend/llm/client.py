@@ -69,8 +69,8 @@ class LLMClient:
                 model=self.model_name.strip(),
                 api_key=key,
                 temperature=0.2,
-                timeout=45,
-                max_retries=1,
+                timeout=60,
+                max_retries=5,
             )
         return self._chat_model
 

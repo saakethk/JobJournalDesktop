@@ -22,6 +22,7 @@ from ...ui.components import (
     open_date_picker,
     outline_button,
     primary_button,
+    show_error_dialog,
     soft_button,
 )
 from ...ui.tokens import (
@@ -117,7 +118,7 @@ class DetailDrawerMixin:
         step_accent = BRAND
         line_inactive = "#DDD3C8"
         circle_border = "#D5C9BC"
-        active_idx = STAGES.index(app.stage) if app.stage in STAGES else 0
+        active_idx = STAGES.index(app.stage) if app.stage in STAGES else -1
 
         circle_row_controls: list[ft.Control] = []
         label_row_controls: list[ft.Control] = []
@@ -563,8 +564,30 @@ class DetailDrawerMixin:
             "Applied": ("Move to interviewing", "Interviewing"),
             "Interviewing": ("Mark as offer", "Offer"),
             "Offer": ("Offer received", None),
+            "Rejected": ("Restore to applied", "Applied"),
         }
         cta_label, next_stage = next_stage_map.get(app.stage, ("Mark as applied", "Applied"))
+
+        secondary_actions: list[ft.Control] = []
+        if app.stage != "Rejected":
+            secondary_actions.append(
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                    on_click=lambda _: (
+                        self._move_stage(app.id, "Rejected"),
+                        self._close_drawers(),
+                        self.show_snack(f"Moved {app.company or app.role} to Rejected.", False),
+                    ),
+                    content=ft.Text("Mark rejected", size=13, weight=ft.FontWeight.W_500, color=TEXT_MUTED),
+                )
+            )
+        secondary_actions.append(
+            ft.Container(
+                padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                on_click=lambda _: self._close_drawers(),
+                content=ft.Text("Close", size=13, weight=ft.FontWeight.W_500, color=TEXT_SECONDARY),
+            )
+        )
 
         footer = ft.Container(
             padding=ft.Padding.only(left=28, right=28, top=16, bottom=22),
@@ -592,11 +615,10 @@ class DetailDrawerMixin:
                             elevation=0,
                         ),
                     ),
-                    ft.Container(
-                        alignment=ft.Alignment(0, 0),
-                        padding=ft.Padding.symmetric(vertical=4),
-                        on_click=lambda _: self._close_drawers(),
-                        content=ft.Text("Close", size=13, weight=ft.FontWeight.W_500, color=TEXT_SECONDARY),
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        spacing=16,
+                        controls=secondary_actions,
                     ),
                 ],
             ),
@@ -742,6 +764,12 @@ class DetailDrawerMixin:
         )
 
     def _generate_and_open(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"]) -> None:
+        if not self.state.has_api_key():
+            if self.on_require_ai:
+                self.on_require_ai()
+            else:
+                self.show_snack("Connect an AI model in Settings first.", True)
+            return
         self._set_progress("Preparing document generator...")
 
         def _worker():
@@ -757,11 +785,18 @@ class DetailDrawerMixin:
                 self.busy_message = None
                 self.refresh()
                 self.safe_update()
-                self.show_snack(f"Generation failed: {exc}", True)
+                show_error_dialog(
+                    self.page,
+                    f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
+                    str(exc),
+                )
 
         threading.Thread(target=_worker, daemon=True).start()
 
     def _export_doc(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"], fmt: Literal["pdf", "docx"]) -> None:
+        if self.on_export_doc is not None:
+            self.on_export_doc(app, mode, fmt)
+            return
         try:
             out = self.state.export_pdf(app, mode) if fmt == "pdf" else self.state.export_docx(app, mode)
             self.show_snack(

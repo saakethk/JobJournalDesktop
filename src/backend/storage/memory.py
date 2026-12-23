@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+import json
 from pathlib import Path
 import shutil
 from typing import Any, Optional
@@ -58,6 +59,44 @@ def _build_mem_meta(metadata: dict[str, Any]) -> MemMeta:
         link = metadata.get("link")
         return ProjectMeta(**base, link=str(link) if link else None)
     return MemMeta(**base)
+
+
+def validate_experiences_dir(path: Path) -> bool:
+    """Validates that `path` is either empty or a valid Job Journal experiences folder.
+
+    Returns True if the folder is empty (needs initialization), or False if it is
+    already a valid experiences folder. Raises ValueError with a readable reason otherwise.
+    """
+    entries = [p for p in path.iterdir() if p.name != ".DS_Store"]
+    if not entries:
+        return True
+
+    required = sorted(Memory.RESERVED_FILES)
+    missing = [name for name in required if not (path / name).is_file()]
+    if missing:
+        raise ValueError(
+            "Folder must be empty or a valid Job Journal experiences folder "
+            f"(missing: {', '.join(missing)})."
+        )
+
+    for filename in required:
+        expected_type = filename[:-5]
+        file_path = path / filename
+        try:
+            payload = json.loads(file_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Invalid JSON in '{filename}': {exc}") from exc
+        if not isinstance(payload, dict) or payload.get("type") != expected_type:
+            raise ValueError(
+                f"Invalid '{filename}': expected a JSON object with \"type\": \"{expected_type}\"."
+            )
+
+    try:
+        Memory(root_dir=str(path))
+    except Exception as exc:
+        raise ValueError(f"Invalid experience file format: {exc}") from exc
+
+    return False
 
 
 class MemoryStore:

@@ -67,13 +67,15 @@ class LLMRanker:
         prompt_name: str,
         desc: ParsedJobDesc,
         formatted_items: list[str],
+        *,
+        use_llm: bool = True,
     ) -> list[tuple[int, float]]:
         count = len(formatted_items)
         if count == 0:
             return []
         if count == 1:
             return [(0, 1.0)]
-        if not self._llm.has_api_key():
+        if not use_llm or not self._llm.has_api_key():
             return [(i, 0.0) for i in range(count)]
 
         numbered = "\n".join(f"[{i}] {text}" for i, text in enumerate(formatted_items))
@@ -110,10 +112,12 @@ class LLMRanker:
         desc: ParsedJobDesc,
         experiences: list[MemExpDoc],
         top_k: Optional[int] = None,
+        *,
+        use_llm: bool = True,
     ) -> list[_ScoredItem]:
         if not experiences:
             return []
-        ordered = self._score_items("exp_ranker", desc, [self._format_exp(e) for e in experiences])
+        ordered = self._score_items("exp_ranker", desc, [self._format_exp(e) for e in experiences], use_llm=use_llm)
         ranked = [_ScoredItem(exp=experiences[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked
 
@@ -122,10 +126,12 @@ class LLMRanker:
         desc: ParsedJobDesc,
         bullets: list[Bullet],
         top_k: Optional[int] = None,
+        *,
+        use_llm: bool = True,
     ) -> list[_ScoredItem]:
         if not bullets:
             return []
-        ordered = self._score_items("bullet_ranker", desc, [b.bullet for b in bullets])
+        ordered = self._score_items("bullet_ranker", desc, [b.bullet for b in bullets], use_llm=use_llm)
         ranked = [_ScoredItem(bullet=bullets[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked
 
@@ -134,9 +140,11 @@ class LLMRanker:
         desc: ParsedJobDesc,
         skills: list[str],
         top_k: Optional[int] = None,
+        *,
+        use_llm: bool = True,
     ) -> list[_ScoredItem]:
         if not skills:
             return []
-        ordered = self._score_items("skill_ranker", desc, list(skills))
+        ordered = self._score_items("skill_ranker", desc, list(skills), use_llm=use_llm)
         ranked = [_ScoredItem(skill=skills[idx], score=score) for idx, score in ordered]
         return ranked[:top_k] if top_k is not None else ranked

@@ -13,6 +13,7 @@ from ....backend import (
     StageType,
     make_id,
 )
+from ...ui.components import show_error_dialog
 from ...ui.tokens import (
     ACCENT,
     BG_CARD,
@@ -45,7 +46,13 @@ class WizardMixin:
         self.wiz_parsed_from_posting = False
         self.wiz_used_ai = False
         self.wiz_parsed_desc = None
+        self._last_parsed_jd = ""
         self._notify_shell()
+        if step == 1 and self.state.has_api_key():
+            if hasattr(self.page, "run_thread"):
+                self.page.run_thread(self.state.warmup_llm)
+            else:
+                threading.Thread(target=self.state.warmup_llm, daemon=True).start()
 
     def _build_wizard_step1(self) -> ft.Control:
         step_accent = "#B85314"
@@ -160,28 +167,45 @@ class WizardMixin:
         self._notify_shell()
 
     def _wizard_parse_and_next(self) -> None:
-        if not self.wiz_jd.strip():
+        raw_jd = self.wiz_jd.strip()
+        if not raw_jd:
             self._wizard_manual()
             return
-
-        self._set_progress("Reading job posting...")
-
-        def _worker():
-            company, role, deadline, parsed_dict, used_ai = self.state.parse_job_description(
-                self.wiz_jd,
-                on_progress=self._set_progress,
-            )
-            self.wiz_company = company
-            self.wiz_role = role
-            self.wiz_deadline = deadline
-            self.wiz_parsed_desc = parsed_dict
-            self.wiz_used_ai = used_ai
-            self.wiz_parsed_from_posting = bool(company or role)
-            self.busy_message = None
+        if raw_jd == self._last_parsed_jd and self.wiz_parsed_desc is not None:
             self.wizard_step = 2
             self._notify_shell()
+            return
+        if not self.state.has_api_key():
+            if self.on_require_ai:
+                self.on_require_ai()
+            else:
+                self.show_snack("Connect an AI model in Settings first.", True)
+            return
 
-        threading.Thread(target=_worker, daemon=True).start()
+        self._set_progress("Parsing job posting with AI...")
+
+        def _worker():
+            try:
+                company, role, deadline, parsed_dict, used_ai = self.state.parse_job_description(raw_jd)
+                self.wiz_company = company
+                self.wiz_role = role
+                self.wiz_deadline = deadline
+                self.wiz_parsed_desc = parsed_dict
+                self.wiz_used_ai = used_ai
+                self.wiz_parsed_from_posting = bool(company or role)
+                self._last_parsed_jd = raw_jd
+                self.busy_message = None
+                self.wizard_step = 2
+                self._notify_shell()
+            except Exception as exc:
+                self.busy_message = None
+                self._notify_shell()
+                show_error_dialog(self.page, "Could not parse job posting", str(exc))
+
+        if hasattr(self.page, "run_thread"):
+            self.page.run_thread(_worker)
+        else:
+            threading.Thread(target=_worker, daemon=True).start()
 
     def _build_wizard_step2(self) -> ft.Control:
         step_accent = "#B85314"
@@ -421,6 +445,13 @@ class WizardMixin:
     def _save_wizard(self, build_resume: bool) -> None:
         if not self.wiz_company.strip():
             self.show_snack("Please enter a company name.", True)
+            return
+
+        if build_resume and not self.state.has_api_key():
+            if self.on_require_ai:
+                self.on_require_ai()
+            else:
+                self.show_snack("Connect an AI model in Settings first.", True)
             return
 
         record = ApplicationRecord(

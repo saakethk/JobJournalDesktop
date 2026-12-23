@@ -1,1 +1,262 @@
-[]
+[
+  {
+    "id": "app_2498d9e0",
+    "company": "KB Signaling Inc.",
+    "role": "Commercial Intelligence Intern",
+    "stage": "Saved",
+    "date_applied": "",
+    "deadline": "",
+    "job_description": "KB Signaling delivers unparalleled end-to-end wayside and onboard conventional signaling platforms and solutions, supporting our Control, Command, and Signaling (CCS) global business unit. A trailblazer, we are driven to provide the best solutions for improved safety, performance, and lower overall operating cost for today\u2019s transit and freight railway systems and operators in North America and beyond. Our team is fueled by innovation and grounded in solid values, like giving back to the communities where we do business and embracing sustainability to help protect our planet. KB Signaling is part of a global, high-tech company that will challenge you and help you grow. Discover your potential.\n\nKB Signaling Inc. is an Equal Employment Opportunity (EEO) employer. It is the policy of the Company to provide equal employment opportunities to all qualified applicants without regard to race, color, religion, sex, sexual orientation, gender identity, national origin, age, protected veteran or disabled status, or genetic information.\n\nAbout The Role\n\nThis internship is a broad introduction to how a commercial organization runs, with hands-on exposure to the team that supports it. The intern will rotate across the four Commercial Intelligence functions, work closely with the Commercial team day to day, and take on one or two dedicated projects \u2013 scope to be defined closer to the internship start based on business priorities at the time. Expect visibility with people at every level of the organization, not just the immediate team.\n\nWhat You'll Work On\n\nBusiness Intelligence\n\nSupport the build-out and upkeep of dashboards and reporting (Power BI), turning raw data into something commercial leaders can act on.\n\nData Management\n\nHelp collect, clean, and organize data across commercial systems so it's reliable for reporting and decisions downstream.\n\nBid Costing\n\nGet exposure to how customer bids and proposals get costed and priced; support analysis on active bids.\n\nCustomer Service Operations\n\nLearn how order management and customer service operations work, and how those metrics connect back to the commercial team.\n\nDedicated Project(s)\n\nOwn one or two specific Commercial Intelligence projects, assigned at the start of the internship.\n\nWhat We're Looking For\n\nCurrently pursuing a bachelor's degree \u2013 rising junior or senior preferred \u2013 in Business, Finance, Data Analytics, Supply Chain, Economics, or a related field.\nStrong Excel skills; exposure to Power BI or another BI tool is a plus, not required.\nCurious and detail-oriented, comfortable working through ambiguity \u2013 not everything will have a defined playbook.\nComfortable communicating with people across levels, from peers to senior leaders.\nSelf-starter who can work independently on a remote/distributed team.\n\nWhat You'll Gain\n\nA broad view of how a commercial organization operates end to end.\nDirect exposure to commercial leadership and cross-functional teams \u2013 not siloed to one desk.\nReal project ownership, not just observation.\nMentorship from experienced BI, commercial, finance, and analytics professionals.\n\nLogistics\n\nPrimary location: Melbourne, FL, with potential exposure to Avon, OH, and Rochester, NY teams.\nHow to apply: [Application instructions TBD]",
+    "notes": "",
+    "created_at": "2026-12-22",
+    "parsed_job_desc": {
+      "job_title": "Commercial Intelligence Intern",
+      "company": "KB Signaling Inc.",
+      "requirements": [
+        "Currently pursuing a bachelor's degree (rising junior or senior preferred) in Business, Finance, Data Analytics, Supply Chain, Economics, or a related field",
+        "Strong Excel skills",
+        "Exposure to Power BI or another BI tool (preferred)",
+        "Curious and detail-oriented",
+        "Comfortable working through ambiguity",
+        "Comfortable communicating with people across levels, from peers to senior leaders",
+        "Self-starter capable of working independently on a remote/distributed team"
+      ]
+    },
+    "resume": {
+      "header": {
+        "name": "Saaketh Kesireddy",
+        "links": {
+          "Github": "https://github.com/saakethk",
+          "Linkedin": "https://www.linkedin.com/in/saaketh-kesireddy/",
+          "Devpost": "https://devpost.com/saakethk",
+          "Portfolio": "https://saaketh.me"
+        }
+      },
+      "sections": [
+        {
+          "title": "Education",
+          "items": [
+            {
+              "id": "university_of_florida",
+              "title": "University of Florida",
+              "degree": "B.S. Computer Science, Minor in Statistics",
+              "start_date": "2025-08-01",
+              "end_date": "2029-05-01",
+              "relevant_courses": [
+                "Intro to Programming with R",
+                "Databases",
+                "Intro to Probability",
+                "Computational Linear Algebra",
+                "Intro to Software Engineering",
+                "Discrete Structures",
+                "Data Structures & Algorithms",
+                "Computer Organization",
+                "Programming Language Concepts"
+              ],
+              "_kind": "EducationItem"
+            }
+          ]
+        },
+        {
+          "title": "Skills",
+          "items": [
+            {
+              "title": "Languages",
+              "items": [
+                "SQL",
+                "Python",
+                "R",
+                "C++",
+                "Typescript",
+                "Java"
+              ],
+              "_kind": "SkillItem"
+            },
+            {
+              "title": "Frameworks/Libraries",
+              "items": [
+                "Pandas",
+                "Numpy",
+                "Pytorch",
+                "LangChain",
+                "FastAPI",
+                "Tensorflow"
+              ],
+              "_kind": "SkillItem"
+            },
+            {
+              "title": "Tools",
+              "items": [
+                "Jupyter Notebooks",
+                "Github",
+                "AWS",
+                "GCP",
+                "Linux",
+                "VS Code",
+                "Ollama",
+                "Docker",
+                "Antigravity",
+                "Codex"
+              ],
+              "_kind": "SkillItem"
+            }
+          ]
+        },
+        {
+          "title": "Experience",
+          "items": [
+            {
+              "id": "cummins_cederberg",
+              "title": "Data Science Intern",
+              "company": "Cummins Cederberg",
+              "location": "Gainesville, FL",
+              "start_date": "2026-05-01",
+              "end_date": "Present",
+              "bullets": [
+                "Developed a financial projections desktop application for 100+ employees, automating the aggregation of project manager usage data against budgets to identify over/under-utilization and reduce manual Excel errors.",
+                "Developed an AIS Market Demand Analysis framework and Company Projections Tracker, increasing data visibility for stakeholders by automating the tracking of key business metrics.",
+                "Presented the final application and technical workflow to 100+ employees and senior leadership during the company's weekly coordination meeting, demonstrating the tool's utility for historical project analysis.",
+                "Collaborated across organizational levels to translate complex financial projection needs into a functional technical tool, reducing ambiguity in budget tracking.",
+                "Collaborated with non-technical stakeholders to scope ambiguous requirements for internal tools, ensuring 100% alignment between technical deliverables and business objectives."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "engraft_lab",
+              "title": "Data Science Researcher",
+              "company": "ENGRAFT Lab, University of Florida",
+              "location": "Gainesville, FL",
+              "start_date": "2026-01-01",
+              "end_date": "Present",
+              "bullets": [
+                "Extracted structural financial attributes from a large corpus of unstructured clinical notes by developing regex patterns and conditional logic, converting qualitative data into clean categorical datasets for analysis.",
+                "Presented research findings on financial concept extraction to 100+ faculty and students via a lightning talk and poster session, effectively communicating complex data insights to a diverse academic audience.",
+                "Conducted exploratory data analysis on 900,000+ clinical notes to identify extractable patient factors, resulting in the design of scalable querying and processing workflows.",
+                "Engineered a production pipeline to extract 12+ structured factors from a corpus of 900,000+ clinical notes, increasing data availability for the SERD grant research team.",
+                "Developed a custom LLM benchmark and agentic extraction workflows using LangChain to evaluate and optimize the accuracy of clinical factor extraction across 900k+ records."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "virtual_learning_lab",
+              "title": "Research Developer",
+              "company": "Virtual Learning Lab, University of Florida",
+              "location": "Gainesville, FL",
+              "start_date": "2025-08-01",
+              "end_date": "Present",
+              "bullets": [
+                "Unified and normalized disparate datasets across three separate collection periods, ensuring data consistency for the application of unsupervised learning metrics to identify four distinct reader subgroups.",
+                "Managed the end-to-end research lifecycle from initial hypothesis and data collection to final presentation, demonstrating the ability to work independently and navigate ambiguity in a technical environment.",
+                "Communicated technical progress and project milestones to Dr. Walter Leite and senior lab leadership to align development goals with the UFLI curriculum.",
+                "Navigated project ambiguity during the transition from Team Ladder to Team Funlit by independently researching and prototyping new interactive story frameworks.",
+                "Communicated complex data findings and algorithmic comparisons to senior academic leaders and peers through a professional research poster and symposium presentation."
+              ],
+              "_kind": "ExpItem"
+            }
+          ]
+        },
+        {
+          "title": "Project",
+          "items": [
+            {
+              "id": "deepsift",
+              "title": "Deepsift",
+              "start_date": "2026-10-01",
+              "end_date": "2026-12-01",
+              "summary": "Developed and published a Python library on PyPI to streamline the extraction and ingestion of high-volume Reddit archives, reducing data friction and enabling more efficient large-scale analysis.",
+              "link": "",
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "takeback",
+              "title": "Takeback",
+              "start_date": "2026-10-24",
+              "end_date": "2026-10-25",
+              "summary": "Developed Takeback, a chess style-mimicking application that utilizes a custom-trained model on Chess.com game history to replicate player behavior and time-management patterns, demonstrated at Gator Hack V.",
+              "link": "",
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "heron",
+              "title": "Heron",
+              "start_date": "2026-10-17",
+              "end_date": "2026-10-18",
+              "summary": "Developed Heron, an iOS application for real-time safety and operational monitoring across 300+ job sites in Florida, created for the Sperry Tech track at SwampHacks XII.",
+              "link": "",
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "m4ntis",
+              "title": "M4ntis",
+              "start_date": "2026-09-27",
+              "end_date": "2026-09-28",
+              "summary": "Developed M4ntis, an end-to-end algorithmic trading platform for strategy development, backtesting, and deployment. Engineered the system to streamline complex financial workflows, demonstrating a self-starter approach to solving technical ambiguity in the quantitative finance space.",
+              "link": "",
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "baby_quant",
+              "title": "Baby Quant",
+              "start_date": "2026-01-23",
+              "end_date": "2026-01-25",
+              "summary": "Developed Baby Quant during SwampHacks XI to streamline the development and backtesting of quantitative trading algorithms, reducing technical friction for users interested in quantitative finance.",
+              "link": "",
+              "_kind": "ProjectItem"
+            },
+            {
+              "id": "grasp",
+              "title": "Grasp",
+              "start_date": "2025-10-25",
+              "end_date": "2025-10-26",
+              "summary": "Developed Grasp, a central aggregator for emerging tech feeds designed to streamline industry trend tracking for software engineers. Successfully shipped a working MVP during a hackathon and later engineered a polished, scalable version to improve performance and user experience.",
+              "link": "www.test.com",
+              "_kind": "ProjectItem"
+            }
+          ]
+        },
+        {
+          "title": "Extracurriculars",
+          "items": [
+            {
+              "id": "gator_llm",
+              "title": "Technical Vice President",
+              "company": "Gator LLM",
+              "location": "Gainesville, FL",
+              "start_date": "2026-10-01",
+              "end_date": "Present",
+              "bullets": [
+                "Managed communication between peer developers and senior advisors to align technical roadmaps with the long-term goal of open-source model deployment.",
+                "Navigated technical ambiguity in LLM architecture by leading brainstorming sessions and implementing a structured engineering framework for the organization.",
+                "Directed [X] project groups through the end-to-end pretraining pipeline, resulting in a [X]% increase in technical milestone completion across distributed teams.",
+                "Established a technical governance structure for engineering subteams, enabling independent project execution and cross-functional collaboration among student researchers."
+              ],
+              "_kind": "ExpItem"
+            },
+            {
+              "id": "sase",
+              "title": "Beginner Team Lead",
+              "company": "Society of Asian Scientists & Engineers",
+              "location": "Gainesville, FL",
+              "start_date": "2025-08-01",
+              "end_date": "Present",
+              "bullets": [
+                "Raised $100+ for SASE through a cookie fundraiser by designing and managing an end-to-end order collection and tracking workflow in Excel.",
+                "Managed fundraising logistics and participant support across two separate committees, demonstrating the ability to work independently and handle multiple priorities in a distributed team environment.",
+                "Coordinated with a cross-functional team in the SASE SWEET program to build the Task Balance App, utilizing agile methodologies to manage project ambiguity and deliverables.",
+                "Directed a distributed team of beginner software engineers by providing one-on-one coaching and technical guidance to resolve project ambiguities."
+              ],
+              "_kind": "ExpItem"
+            }
+          ]
+        }
+      ]
+    },
+    "cover_letter": null,
+    "chat_history": [
+      {
+        "role": "assistant",
+        "text": "Here is your resume for KB Signaling Inc.. Click any text on the page to edit it directly, or ask me to reorder sections, lead with an experience, add/remove skills, or shorten it."
+      }
+    ]
+  }
+]

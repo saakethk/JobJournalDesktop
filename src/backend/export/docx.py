@@ -84,9 +84,20 @@ def _to_pipeline_cover_letter(cl: CoverLetter) -> PipeCoverLetter:
     )
 
 
-def export_docx(app: ApplicationRecord, mode: DocumentMode, output_dir: Path) -> Path:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = output_dir / f"{slugify(app.company, 'company')}_{slugify(app.role, 'role')}_{mode}.docx"
+def export_docx(
+    app: ApplicationRecord,
+    mode: DocumentMode,
+    output_dir: Path,
+    output_path: Path | None = None,
+) -> Path:
+    if output_path is not None:
+        out_path = Path(output_path)
+        if out_path.suffix.lower() != ".docx":
+            out_path = out_path.with_suffix(".docx")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        out_path = output_dir / f"{slugify(app.company, 'company')}_{slugify(app.role, 'role')}_{mode}.docx"
     if mode == "resume":
         if app.resume is None:
             raise ValueError("Generate a resume first before exporting.")

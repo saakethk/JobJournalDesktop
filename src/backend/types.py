@@ -10,7 +10,7 @@ import uuid
 DocumentMode = Literal["resume", "cover_letter"]
 ProgressCallback = Optional[Callable[[str], None]]
 
-StageType = Literal["Saved", "Applied", "Interviewing", "Offer"]
+StageType = Literal["Saved", "Applied", "Interviewing", "Offer", "Rejected"]
 STAGES: list[StageType] = ["Saved", "Applied", "Interviewing", "Offer"]
 
 ExpType = Literal[
@@ -195,7 +195,7 @@ class ApplicationRecord:
         try:
             dt = datetime.strptime(ref[:10], "%Y-%m-%d").date()
             delta = (date.today() - dt).days
-            prefix = "Applied" if self.stage != "Saved" else "Saved"
+            prefix = "Applied" if self.stage not in ("Saved", "Rejected") else self.stage
             if delta <= 0:
                 return f"{prefix} today"
             if delta == 1:

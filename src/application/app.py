@@ -10,6 +10,7 @@ from typing import Callable, Literal, Optional
 import flet as ft
 
 from ..backend import ApplicationRecord, JobJournalAPI, create_api
+from .ui.components import show_ai_required_dialog
 from .ui.tokens import (
     ACCENT,
     BG_CANVAS,
@@ -57,6 +58,7 @@ class JobJournalApp:
 
         self._folder_picker = self._register_file_picker()
         self._image_picker = self._register_file_picker()
+        self._save_picker = self._register_file_picker()
 
         self.applications_view = ApplicationsView(
             page=self.page,
@@ -65,6 +67,8 @@ class JobJournalApp:
             show_snack=self.show_snack,
             safe_update=self.safe_update,
             on_state_changed=self.refresh_sidebar_status,
+            on_require_ai=self.show_ai_required_dialog,
+            on_export_doc=self.export_document,
         )
         self.experiences_view = ExperiencesView(
             page=self.page,
@@ -220,6 +224,55 @@ class JobJournalApp:
         except Exception as exc:
             self.show_snack(f"Could not reset folder: {exc}", True)
 
+    def export_document(
+        self,
+        app: ApplicationRecord,
+        mode: Literal["resume", "cover_letter"],
+        fmt: Literal["pdf", "docx"],
+    ) -> None:
+        if self._save_picker is None or not hasattr(self.page, "run_task"):
+            self.show_snack("Save dialog is unavailable in this environment.", True)
+            return
+        self.page.run_task(self._export_document_async, app, mode, fmt)
+
+    async def _export_document_async(
+        self,
+        app: ApplicationRecord,
+        mode: Literal["resume", "cover_letter"],
+        fmt: Literal["pdf", "docx"],
+    ) -> None:
+        if self._save_picker is None:
+            return
+        try:
+            suggested = self.state.suggested_export_filename(app, mode, fmt)
+            initial_dir = str(self.state.output_dir) if self.state.output_dir.exists() else None
+            selected = await self._save_picker.save_file(
+                dialog_title=f"Export {mode.replace('_', ' ')} as {fmt.upper()}",
+                file_name=suggested,
+                initial_directory=initial_dir,
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=[fmt],
+            )
+            if not selected:
+                return
+            out_path = (
+                self.state.export_pdf(app, mode, output_path=selected)
+                if fmt == "pdf"
+                else self.state.export_docx(app, mode, output_path=selected)
+            )
+            self.show_snack(
+                f"Exported {out_path.name}",
+                False,
+                action_label="Show in Finder",
+                on_action=lambda p=out_path: self.state.reveal_in_finder(p),
+            )
+        except Exception as exc:
+            logger.warning("Export failed: %s", exc)
+            self.show_snack(f"Export failed: {exc}", True)
+
+    def show_ai_required_dialog(self) -> None:
+        show_ai_required_dialog(self.page, on_open_settings=lambda: self._switch_tab("settings"))
+
     def open_builder(self, app: ApplicationRecord, mode: Literal["resume", "cover_letter"]) -> None:
         self.builder_view = DocumentBuilderView(
             page=self.page,
@@ -229,6 +282,8 @@ class JobJournalApp:
             on_back=self.close_builder,
             show_snack=self.show_snack,
             safe_update=self.safe_update,
+            on_require_ai=self.show_ai_required_dialog,
+            on_export_doc=self.export_document,
         )
         self.render()
         self.safe_update()

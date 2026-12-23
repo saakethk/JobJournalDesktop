@@ -52,9 +52,108 @@ class BoardMixin:
             controls=[self._build_column(stage, [a for a in filtered if a.stage == stage]) for stage in STAGES],
         )
 
+    def _toggle_rejected(self) -> None:
+        self._show_rejected = not self._show_rejected
+        self.refresh()
+        self.safe_update()
+
+    def _build_rejected_view(self) -> ft.Control:
+        apps = self.state.list_applications()
+        q = self.search_query.strip().lower()
+        rejected = [
+            a for a in apps
+            if a.stage == "Rejected" and (not q or q in a.company.lower() or q in a.role.lower())
+        ]
+        if not rejected:
+            return ft.Container(
+                expand=True,
+                alignment=ft.Alignment(0, 0),
+                content=ft.Column(
+                    tight=True,
+                    spacing=6,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    controls=[
+                        ft.Icon(ft.Icons.ARCHIVE_OUTLINED, size=28, color=TEXT_MUTED),
+                        ft.Text("No rejected applications", size=14, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                        ft.Text(
+                            "Open any application and click 'Mark rejected' to archive it here.",
+                            size=12.5,
+                            color=TEXT_MUTED,
+                        ),
+                    ],
+                ),
+            )
+
+        rows: list[ft.Control] = []
+        for app in rejected:
+            rows.append(
+                ft.Container(
+                    padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+                    border=ft.Border.only(bottom=ft.BorderSide(1, BORDER)),
+                    on_click=lambda _, aid=app.id: self._open_detail(aid),
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        controls=[
+                            ft.Column(
+                                spacing=2,
+                                expand=True,
+                                controls=[
+                                    ft.Text(
+                                        app.company or "Untitled company",
+                                        size=14,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=TEXT_PRIMARY,
+                                    ),
+                                    ft.Text(
+                                        f"{app.role}  ·  {app.days_ago_label()}",
+                                        size=12.5,
+                                        color=TEXT_SECONDARY,
+                                    ),
+                                ],
+                            ),
+                            ft.Container(
+                                padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                                border_radius=RADIUS_MD,
+                                bgcolor=SURFACE_SOFT,
+                                border=ft.Border.all(1, BORDER),
+                                on_click=lambda _, aid=app.id: self._move_stage(aid, "Applied"),
+                                content=ft.Text(
+                                    "Restore",
+                                    size=12,
+                                    weight=ft.FontWeight.W_600,
+                                    color=TEXT_PRIMARY,
+                                ),
+                            ),
+                        ],
+                    ),
+                )
+            )
+
+        return ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=24, vertical=16),
+            content=ft.Column(
+                expand=True,
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Container(
+                        width=760,
+                        border=ft.Border.all(1, BORDER),
+                        border_radius=RADIUS_MD,
+                        bgcolor=BG_CARD,
+                        content=ft.Column(spacing=0, controls=rows),
+                    )
+                ],
+            ),
+        )
+
     def _apply_search_query(self, val: str) -> None:
         self.search_query = val
-        self._board_container.content = self._build_columns_row()
+        self._board_container.content = (
+            self._build_rejected_view() if self._show_rejected else self._build_columns_row()
+        )
         self.safe_update()
 
     def _on_search_change(self, e: ft.ControlEvent) -> None:

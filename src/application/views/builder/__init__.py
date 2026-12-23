@@ -48,6 +48,8 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         on_back: Callable[[], None],
         show_snack: Callable[..., None],
         safe_update: Callable[[], None],
+        on_require_ai: Optional[Callable[[], None]] = None,
+        on_export_doc: Optional[Callable[[ApplicationRecord, Literal["resume", "cover_letter"], Literal["pdf", "docx"]], None]] = None,
     ):
         self.page = page
         self.state = state
@@ -56,6 +58,8 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         self.on_back = on_back
         self.show_snack = show_snack
         self.safe_update = safe_update
+        self.on_require_ai = on_require_ai
+        self.on_export_doc = on_export_doc
 
         self.undo_stack: list[tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]] = []
         self.redo_stack: list[tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]] = []
@@ -428,6 +432,9 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         )
 
     def _export(self, fmt: Literal["pdf", "docx"]) -> None:
+        if self.on_export_doc is not None:
+            self.on_export_doc(self.app, self.mode, fmt)
+            return
         try:
             out_path = self.state.export_pdf(self.app, self.mode) if fmt == "pdf" else self.state.export_docx(self.app, self.mode)
             self.show_snack(

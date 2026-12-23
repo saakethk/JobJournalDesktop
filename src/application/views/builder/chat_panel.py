@@ -7,6 +7,7 @@ from typing import Literal
 
 import flet as ft
 
+from ...ui.components import show_error_dialog
 from ...ui.tokens import (
     ACCENT,
     ACCENT_DARK,
@@ -178,6 +179,12 @@ class ChatPanelMixin:
         text = self.chat_input_text.strip()
         if not text or self.busy_message:
             return
+        if not self.state.has_api_key():
+            if self.on_require_ai:
+                self.on_require_ai()
+            else:
+                self.show_snack("Connect an AI model in Settings first.", True)
+            return
         self.chat_input_text = ""
         self.app.chat_history.append({"role": "user", "text": text})
         self.state.update_application(self.app)
@@ -211,6 +218,12 @@ class ChatPanelMixin:
     def _regenerate_async(self, mode: Literal["resume", "cover_letter"]) -> None:
         if self.busy_message:
             return
+        if not self.state.has_api_key():
+            if self.on_require_ai:
+                self.on_require_ai()
+            else:
+                self.show_snack("Connect an AI model in Settings first.", True)
+            return
         self._push_undo()
         self._set_busy(f"Generating {('resume' if mode == 'resume' else 'cover letter')}...")
 
@@ -233,6 +246,10 @@ class ChatPanelMixin:
                 self.busy_message = None
                 self.refresh()
                 self.safe_update()
-                self.show_snack(f"Generation failed: {exc}", True)
+                show_error_dialog(
+                    self.page,
+                    f"Could not generate {'resume' if mode == 'resume' else 'cover letter'}",
+                    str(exc),
+                )
 
         threading.Thread(target=_worker, daemon=True).start()

@@ -19,8 +19,11 @@ from ...ui.tokens import (
     BRAND,
     BRAND_HOVER,
     CARD_SHADOW,
+    PEACH_BG,
+    PEACH_FG,
     RADIUS_LG,
     RADIUS_SM,
+    SURFACE_SOFT,
     TEXT_PRIMARY,
     TEXT_SECONDARY,
 )
@@ -48,6 +51,8 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         show_snack: Callable[..., None],
         safe_update: Callable[[], None],
         on_state_changed: Optional[Callable[[], None]] = None,
+        on_require_ai: Optional[Callable[[], None]] = None,
+        on_export_doc: Optional[Callable[[ApplicationRecord, Literal["resume", "cover_letter"], Literal["pdf", "docx"]], None]] = None,
     ):
         self.page = page
         self.state = state
@@ -55,6 +60,8 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         self.show_snack = show_snack
         self.safe_update = safe_update
         self.on_state_changed = on_state_changed
+        self.on_require_ai = on_require_ai
+        self.on_export_doc = on_export_doc
 
         self.search_query: str = ""
         self._search_bar = SearchBar("Search company or role", on_change=self._apply_search_query)
@@ -67,6 +74,7 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         self.busy_message: Optional[str] = None
         self._dragging_app_id: Optional[str] = None
         self._hover_stage: Optional[StageType] = None
+        self._show_rejected: bool = False
         self._reqs_expanded: bool = False
         self._jd_expanded: bool = False
 
@@ -79,6 +87,8 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         self.wiz_parsed_from_posting: bool = False
         self.wiz_used_ai: bool = False
         self.wiz_parsed_desc: Optional[dict[str, Any]] = None
+        self._last_parsed_jd: str = ""
+        self._progress_text = ft.Text("", size=13, color=TEXT_SECONDARY, text_align=ft.TextAlign.CENTER)
 
         self.root = ft.Container(expand=True, bgcolor=BG_CANVAS)
         self.refresh()
@@ -95,7 +105,12 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
             self.safe_update()
 
     def _set_progress(self, msg: Optional[str]) -> None:
+        was_busy = self.busy_message is not None
         self.busy_message = msg
+        if was_busy and msg is not None:
+            self._progress_text.value = msg
+            self.safe_update()
+            return
         self._notify_shell()
 
     def refresh(self) -> None:
@@ -118,6 +133,35 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
             ),
         )
 
+        rejected_count = sum(1 for a in self.state.list_applications() if a.stage == "Rejected")
+        rejected_toggle = ft.Container(
+            height=40,
+            padding=ft.Padding.symmetric(horizontal=14),
+            border_radius=RADIUS_SM,
+            bgcolor=PEACH_BG if self._show_rejected else SURFACE_SOFT,
+            border=ft.Border.all(1, BRAND if self._show_rejected else BORDER),
+            alignment=ft.Alignment(0, 0),
+            on_click=lambda _: self._toggle_rejected(),
+            content=ft.Row(
+                tight=True,
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.ARCHIVE_OUTLINED,
+                        size=15,
+                        color=PEACH_FG if self._show_rejected else TEXT_SECONDARY,
+                    ),
+                    ft.Text(
+                        f"Rejected ({rejected_count})",
+                        size=13,
+                        weight=ft.FontWeight.W_600 if self._show_rejected else ft.FontWeight.W_500,
+                        color=PEACH_FG if self._show_rejected else TEXT_SECONDARY,
+                    ),
+                ],
+            ),
+        )
+
         header = ft.Container(
             bgcolor=BG_CARD,
             padding=ft.Padding.symmetric(horizontal=22, vertical=20),
@@ -129,13 +173,15 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
                     ft.Row(
                         spacing=10,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        controls=[self._search_box, new_btn],
+                        controls=[self._search_box, rejected_toggle, new_btn],
                     ),
                 ],
             ),
         )
 
-        self._board_container.content = self._build_columns_row()
+        self._board_container.content = (
+            self._build_rejected_view() if self._show_rejected else self._build_columns_row()
+        )
 
         board = ft.Container(
             expand=True,
@@ -175,6 +221,7 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         return layers
 
     def _build_progress_overlay(self, message: str) -> ft.Control:
+        self._progress_text.value = message
         return ft.Container(
             expand=True,
             bgcolor="#66211A14",
@@ -193,12 +240,7 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
                     controls=[
                         ft.ProgressRing(color=BRAND, stroke_width=3, width=34, height=34),
                         ft.Text("Working on it...", size=16, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
-                        ft.Text(
-                            message,
-                            size=13,
-                            color=TEXT_SECONDARY,
-                            text_align=ft.TextAlign.CENTER,
-                        ),
+                        self._progress_text,
                     ],
                 ),
             ),

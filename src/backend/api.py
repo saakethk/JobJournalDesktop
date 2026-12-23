@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .agent import AgentProtocol, AgentReply, DocumentAgent
+from .codecs import slugify
 from .export import export_docx as _export_docx, export_pdf as _export_pdf, reveal_in_finder as _reveal_in_finder
 from .llm import DocumentGenerator, LLMRanker, LLMClient
+from .storage.memory import validate_experiences_dir
 from .storage import (
     DEFAULT_APPS_PATH,
     DEFAULT_AUTH_PATH,
@@ -196,11 +198,25 @@ class JobJournalAPI:
     ) -> AgentReply:
         return self._agent.edit(app, mode, instruction, history=history)
 
-    def export_docx(self, app: ApplicationRecord, mode: DocumentMode) -> Path:
-        return _export_docx(app, mode, self.output_dir)
+    def suggested_export_filename(self, app: ApplicationRecord, mode: DocumentMode, fmt: str) -> str:
+        ext = fmt.lower().lstrip(".")
+        return f"{slugify(app.company, 'company')}_{slugify(app.role, 'role')}_{mode}.{ext}"
 
-    def export_pdf(self, app: ApplicationRecord, mode: DocumentMode) -> Path:
-        return _export_pdf(app, mode, self.output_dir)
+    def export_docx(
+        self,
+        app: ApplicationRecord,
+        mode: DocumentMode,
+        output_path: Optional[str | Path] = None,
+    ) -> Path:
+        return _export_docx(app, mode, self.output_dir, Path(output_path) if output_path else None)
+
+    def export_pdf(
+        self,
+        app: ApplicationRecord,
+        mode: DocumentMode,
+        output_path: Optional[str | Path] = None,
+    ) -> Path:
+        return _export_pdf(app, mode, self.output_dir, Path(output_path) if output_path else None)
 
     def reveal_in_finder(self, path: Path) -> None:
         _reveal_in_finder(path)
@@ -230,16 +246,15 @@ class JobJournalAPI:
         path = Path(new_dir).expanduser().resolve()
         if path.exists() and not path.is_dir():
             raise ValueError("Selected path is not a folder.")
+        is_empty = True
         if path.exists():
-            entries = [p for p in path.iterdir() if p.name != ".DS_Store"]
-            if entries:
-                raise ValueError("Please choose an empty folder.")
+            is_empty = validate_experiences_dir(path)
         else:
             path.mkdir(parents=True, exist_ok=True)
 
         created_files: list[str] = []
         new_mem = MemoryStore(root_dir=path, auth_checkpoint_path=self.auth_path)
-        if init_if_missing:
+        if is_empty and init_if_missing:
             existed_before = {name for name in MemoryStore.RESERVED_FILES if (path / name).exists()}
             new_mem.init_experiences()
             created_files = sorted(MemoryStore.RESERVED_FILES - existed_before)
@@ -274,6 +289,15 @@ class JobJournalAPI:
 
     def connect_ai_endpoint(self) -> tuple[bool, str]:
         return self.llm.test_connection()
+
+    def warmup_llm(self) -> None:
+        """Best-effort background warmup of ChatOpenAI so the first parse/edit is snappy."""
+        if not self.llm.has_api_key():
+            return
+        try:
+            self.llm.get_chat_model()
+        except Exception:
+            pass
 
     def has_github_client_id(self) -> bool:
         return self.memory.has_github_client_id()

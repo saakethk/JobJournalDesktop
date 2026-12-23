@@ -547,3 +547,57 @@ def open_date_picker(
         on_change=_handle_change,
     )
     page.show_dialog(picker)
+
+
+def show_ai_required_dialog(page: ft.Page, on_open_settings: Callable[[], None]) -> None:
+    """Opens a modal dialog prompting the user to configure an AI endpoint in Settings."""
+
+    def _close(_=None) -> None:
+        page.pop_dialog()
+
+    def _go_settings(_=None) -> None:
+        page.pop_dialog()
+        on_open_settings()
+
+    dlg = ft.AlertDialog(
+        modal=True,
+        bgcolor=BG_CARD,
+        shape=ft.RoundedRectangleBorder(radius=RADIUS_SM),
+        title=ft.Text("AI model required", size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+        content=ft.Container(
+            width=360,
+            content=ft.Text(
+                "Connect an OpenAI-compatible AI endpoint in Settings to parse job postings, "
+                "generate tailored resumes and cover letters, and use the editing agent.",
+                size=13,
+                color=TEXT_SECONDARY,
+            ),
+        ),
+        actions=[
+            outline_button("Cancel", on_click=_close),
+            brand_button("Open Settings", on_click=_go_settings),
+        ],
+        actions_alignment=ft.MainAxisAlignment.END,
+    )
+    page.show_dialog(dlg)
+
+
+def show_error_dialog(page: ft.Page, title: str, message: str) -> None:
+    """Opens a modal error dialog that stays visible until dismissed."""
+
+    def _close(_=None) -> None:
+        page.pop_dialog()
+
+    dlg = ft.AlertDialog(
+        modal=True,
+        bgcolor=BG_CARD,
+        shape=ft.RoundedRectangleBorder(radius=RADIUS_SM),
+        title=ft.Text(title, size=17, weight=ft.FontWeight.BOLD, color=TEXT_PRIMARY),
+        content=ft.Container(
+            width=380,
+            content=ft.Text(message, size=13, color=TEXT_SECONDARY, selectable=True),
+        ),
+        actions=[brand_button("OK", on_click=_close)],
+        actions_alignment=ft.MainAxisAlignment.END,
+    )
+    page.show_dialog(dlg)
