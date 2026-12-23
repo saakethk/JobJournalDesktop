@@ -67,8 +67,8 @@ def compile_resume_graph(runtime: ResumeRuntime) -> Any:
             runtime.raw_mem,
             runtime.llm,
             runtime.ranker,
-            max_bullets=5,
-            max_items=6,
+            max_bullets=4,
+            max_items=4,
         )
         used = [item.id for item in sec.items] if sec else []
         return {"experience": sec, "used_exp_ids": used}
@@ -94,7 +94,7 @@ def compile_resume_graph(runtime: ResumeRuntime) -> Any:
             runtime.llm,
             runtime.ranker,
             excluded_ids=excluded,
-            max_items=6,
+            max_items=4,
         )
         return {"projects": sec}
 
