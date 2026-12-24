@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Callable, Optional
+import webbrowser
 
 import flet as ft
 
@@ -368,7 +369,7 @@ class SettingsView:
                                     selectable=True,
                                 ),
                                 ft.Container(
-                                    on_click=lambda _, u=verify_url: self.page.launch_url(u),
+                                    on_click=lambda _, u=verify_url: webbrowser.open(u),
                                     content=ft.Text(
                                         verify_url,
                                         size=12,
