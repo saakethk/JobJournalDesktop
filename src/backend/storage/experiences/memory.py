@@ -345,7 +345,7 @@ class Memory:
                 for i in os.scandir(path):
                     if i.is_dir() and self.not_reserved_dir(i):
                         stack.append(("dir", i.path, path))
-                    elif i.is_file() and self.not_reserved_file(i):
+                    elif i.is_file() and self.not_reserved_file(i) and i.name.endswith(".md") and not i.name.startswith("."):
                         stack.append(("file", i.path, parent))
                         is_category = False
 
