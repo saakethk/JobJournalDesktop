@@ -27,7 +27,14 @@ def generate_cover_letter_doc(
     )
     messages = [
         SystemMessage(content=load_prompt("cover_letter_gen")),
-        HumanMessage(content=f"Job Reqs:\n{job_reqs}\n\nExperience Context:\n{exps_str}"),
+        HumanMessage(
+            content=(
+                f"Target Role: {desc.job_title or 'Not specified'}\n"
+                f"Company: {desc.company or 'Not specified'}\n"
+                f"Job Reqs:\n{job_reqs}\n\n"
+                f"Experience Context:\n{exps_str}"
+            )
+        ),
     ]
     out = llm.structured(CoverLetterOutput, messages, step="gen_cover_letter")
     paras = normalize_cover_letter_paras(list(out.paras), header.name)
