@@ -24,6 +24,7 @@ from .errors import AIConfigError, AIError
 from .export import export_docx as _export_docx
 from .export import export_pdf as _export_pdf
 from .export import reveal_in_finder as _reveal_in_finder
+from .export.style import AVAILABLE_FONTS, ExportStyle
 from .models import (
     ApplicationRecord,
     CoverLetter,
@@ -310,7 +311,13 @@ class JobJournalAPI:
         mode: DocumentMode,
         output_path: Optional[str | Path] = None,
     ) -> Path:
-        return _export_docx(app, mode, self.output_dir, Path(output_path) if output_path else None)
+        return _export_docx(
+            app,
+            mode,
+            self.output_dir,
+            Path(output_path) if output_path else None,
+            style=self.get_export_style(),
+        )
 
     def export_pdf(
         self,
@@ -318,7 +325,34 @@ class JobJournalAPI:
         mode: DocumentMode,
         output_path: Optional[str | Path] = None,
     ) -> Path:
-        return _export_pdf(app, mode, self.output_dir, Path(output_path) if output_path else None)
+        return _export_pdf(
+            app,
+            mode,
+            self.output_dir,
+            Path(output_path) if output_path else None,
+            style=self.get_export_style(),
+        )
+
+    def get_available_fonts(self) -> list[str]:
+        return list(AVAILABLE_FONTS)
+
+    def get_export_style(self) -> ExportStyle:
+        raw = self.settings_store.load().get("export_style")
+        if isinstance(raw, dict):
+            try:
+                return ExportStyle.model_validate(raw)
+            except Exception:
+                pass
+        return ExportStyle()
+
+    def save_export_style(self, payload: dict[str, Any]) -> ExportStyle:
+        style = ExportStyle.model_validate(payload)
+        self.settings_store.update({"export_style": style.model_dump(mode="json")})
+        return style
+
+    def reset_export_style(self) -> ExportStyle:
+        self.settings_store.update({"export_style": None})
+        return ExportStyle()
 
     def reveal_in_finder(self, path: Path) -> None:
         _reveal_in_finder(path)

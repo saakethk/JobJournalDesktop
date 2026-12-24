@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from ..codecs import (
     fmt_display_date,
@@ -21,32 +22,45 @@ from ..models import (
     Resume,
     SkillItem,
 )
-from .style import DOC_ACCENT_HEX, DOC_BODY_HEX, DOC_LINK_HEX, DOC_MUTED_HEX
+from .style import (
+    COVER_LETTER_MARGIN_INCHES,
+    DOC_LINK_HEX,
+    DOC_MUTED_HEX,
+    ExportStyle,
+)
 
-_ACCENT = f"#{DOC_ACCENT_HEX}"
 _MUTED = f"#{DOC_MUTED_HEX}"
-_BODY = f"#{DOC_BODY_HEX}"
 _LINK = f"#{DOC_LINK_HEX}"
 
-_PDF_CSS = f"""
-body {{ font-family: Arial, Helvetica, sans-serif; color: {_BODY}; font-size: 9pt; line-height: 1.12; }}
-h1 {{ font-size: 14pt; font-weight: bold; margin: 0 0 2pt 0; color: {_ACCENT}; text-align: center; }}
-.links {{ font-size: 8.5pt; color: {_MUTED}; margin: 0 0 6pt 0; text-align: center; }}
-.links-divider {{ font-size: 8.5pt; color: {_MUTED}; margin: 0 0 6pt 0; padding-bottom: 3pt; border-bottom: 0.75pt solid #CCCCCC; text-align: center; }}
+
+def _build_pdf_css(style: ExportStyle) -> str:
+    accent = style.accent_color
+    body = style.body_color
+    fs = style.font_size_pt
+    font = style.font_name
+    h1_pt = round(fs + 5.0, 1)
+    h2_pt = round(fs + 1.0, 1)
+    links_pt = round(max(fs - 0.5, 6.5), 1)
+    return f"""
+body {{ font-family: "{font}", Arial, Helvetica, sans-serif; color: {body}; font-size: {fs}pt; line-height: 1.12; }}
+h1 {{ font-size: {h1_pt}pt; font-weight: bold; margin: 0 0 2pt 0; color: {accent}; text-align: center; }}
+.links {{ font-size: {links_pt}pt; color: {_MUTED}; margin: 0 0 6pt 0; text-align: center; }}
+.links-divider {{ font-size: {links_pt}pt; color: {_MUTED}; margin: 0 0 6pt 0; padding-bottom: 3pt; border-bottom: 0.75pt solid #CCCCCC; text-align: center; }}
 a.doc-link {{ color: {_LINK}; text-decoration: underline; }}
-h2 {{ font-size: 10pt; font-weight: bold; color: {_ACCENT}; margin: 7pt 0 3pt 0; padding-bottom: 2pt; border-bottom: 0.75pt solid {_ACCENT}; letter-spacing: 0.2pt; page-break-after: avoid; }}
+a.proj-link {{ color: {body}; text-decoration: underline; font-weight: bold; }}
+h2 {{ font-size: {h2_pt}pt; font-weight: bold; color: {accent}; margin: 7pt 0 3pt 0; padding-bottom: 2pt; border-bottom: 0.75pt solid {accent}; letter-spacing: 0.2pt; page-break-after: avoid; }}
 table.split {{ width: 100%; border-collapse: collapse; margin: 3pt 0 0.5pt 0; page-break-after: avoid; }}
 table.split.sub {{ margin: 0 0 2pt 0; }}
-table.split td {{ padding: 0; font-size: 9pt; vertical-align: baseline; }}
+table.split td {{ padding: 0; font-size: {fs}pt; vertical-align: baseline; }}
 table.split td.right {{ text-align: right; color: {_MUTED}; white-space: nowrap; padding-left: 8pt; }}
-.deg {{ font-style: italic; margin: 0 0 1.5pt 0; font-size: 9pt; }}
-.meta {{ margin: 0 0 3pt 0; font-size: 9pt; line-height: 1.08; }}
-.skill {{ margin: 0 0 2pt 0; font-size: 9pt; line-height: 1.08; }}
-.summary {{ margin: 0 0 3pt 0; font-size: 9pt; line-height: 1.08; }}
+.deg {{ font-style: italic; margin: 0 0 1.5pt 0; font-size: {fs}pt; }}
+.meta {{ margin: 0 0 3pt 0; font-size: {fs}pt; line-height: 1.08; }}
+.skill {{ margin: 0 0 2pt 0; font-size: {fs}pt; line-height: 1.08; }}
+.summary {{ margin: 0 0 3pt 0; font-size: {fs}pt; line-height: 1.08; }}
 ul {{ margin: 1pt 0 2pt 16pt; padding: 0; }}
-li {{ margin: 0 0 1.5pt 0; font-size: 9pt; line-height: 1.08; }}
-.cl-date {{ color: {_MUTED}; font-size: 9pt; margin: 6pt 0 12pt 0; }}
-.cl-para {{ font-size: 9pt; line-height: 1.15; margin: 0 0 10pt 0; }}
+li {{ margin: 0 0 1.5pt 0; font-size: {fs}pt; line-height: 1.08; }}
+.cl-date {{ color: {_MUTED}; font-size: {fs}pt; margin: 6pt 0 12pt 0; }}
+.cl-para {{ font-size: {fs}pt; line-height: 1.15; margin: 0 0 10pt 0; }}
 """
 
 
@@ -128,11 +142,11 @@ def render_resume_html(resume: Resume) -> str:
                 if bullets:
                     parts.append("<ul>" + "".join(f"<li>{html.escape(b)}</li>" for b in bullets) + "</ul>")
             elif isinstance(item, ProjectItem):
-                left = f"<b>{html.escape(item.title)}</b>"
+                title_html = html.escape(item.title)
                 if item.link:
-                    left += (
-                        f' &nbsp;|&nbsp; <a class="doc-link" href="{html.escape(item.link)}">Link</a>'
-                    )
+                    left = f'<a class="proj-link" href="{html.escape(item.link)}"><b>{title_html}</b></a>'
+                else:
+                    left = f"<b>{title_html}</b>"
                 parts.append(
                     _split_row(
                         left,
@@ -158,13 +172,18 @@ def render_cover_letter_html(cl: CoverLetter) -> str:
     return "\n".join(parts)
 
 
-def write_html_pdf(body_html: str, out_path: Path, margin: float = 36) -> Path:
+def write_html_pdf(
+    body_html: str,
+    out_path: Path,
+    margin: float = 36,
+    style: Optional[ExportStyle] = None,
+) -> Path:
     import pymupdf
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     mediabox = pymupdf.paper_rect("letter")
     where = mediabox + (margin, margin, -margin, -margin)
-    story = pymupdf.Story(html=body_html, user_css=_PDF_CSS)
+    story = pymupdf.Story(html=body_html, user_css=_build_pdf_css(style or ExportStyle()))
     writer = pymupdf.DocumentWriter(str(out_path))
     more = True
     while more:
@@ -181,6 +200,7 @@ def export_pdf(
     mode: DocumentMode,
     output_dir: Path,
     output_path: Path | None = None,
+    style: Optional[ExportStyle] = None,
 ) -> Path:
     if output_path is not None:
         out_path = Path(output_path)
@@ -190,12 +210,23 @@ def export_pdf(
     else:
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / f"{slugify(app.company, 'company')}_{slugify(app.role, 'role')}_{mode}.pdf"
+    cfg = style or ExportStyle()
     if mode == "resume":
         if app.resume is None:
             raise ValueError("Generate a resume first before exporting.")
-        write_html_pdf(render_resume_html(Resume.model_validate(app.resume)), out_path, margin=36)
+        write_html_pdf(
+            render_resume_html(Resume.model_validate(app.resume)),
+            out_path,
+            margin=cfg.margin_inches * 72.0,
+            style=cfg,
+        )
     else:
         if app.cover_letter is None:
             raise ValueError("Generate a cover letter first before exporting.")
-        write_html_pdf(render_cover_letter_html(CoverLetter.model_validate(app.cover_letter)), out_path, margin=54)
+        write_html_pdf(
+            render_cover_letter_html(CoverLetter.model_validate(app.cover_letter)),
+            out_path,
+            margin=max(cfg.margin_inches, COVER_LETTER_MARGIN_INCHES) * 72.0,
+            style=cfg,
+        )
     return out_path

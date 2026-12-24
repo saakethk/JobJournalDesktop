@@ -196,6 +196,36 @@ class TestExports(unittest.TestCase):
                 "acme_co_ml_ai_intern_resume.pdf",
             )
 
+    def test_custom_export_style_persists_validates_and_exports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = self._make_api(root)
+            app = _build_sample_app()
+
+            saved = api.save_export_style({
+                "font_name": "Georgia",
+                "font_size_pt": 10.5,
+                "margin_inches": 0.75,
+                "accent_color": "2B4C7E",
+                "body_color": "#111111",
+            })
+            self.assertEqual(saved.accent_color, "#2B4C7E")
+            self.assertEqual(api.get_export_style().font_name, "Georgia")
+
+            docx_path = api.export_docx(app, "resume")
+            pdf_path = api.export_pdf(app, "resume")
+            self.assertTrue(docx_path.exists())
+            self.assertTrue(pdf_path.exists())
+            self.assertIn("Jane Doe", _read_docx_text(docx_path))
+            self.assertIn("Jane Doe", _read_pdf_text(pdf_path))
+
+            with self.assertRaises(ValueError):
+                api.save_export_style({"accent_color": "not-a-color"})
+
+            reset = api.reset_export_style()
+            self.assertEqual(reset.font_name, "Arial")
+            self.assertEqual(reset.font_size_pt, 9.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -54,6 +54,7 @@ class JobJournalApp:
     def __init__(self, page: ft.Page, backend: Optional[JobJournalAPI] = None):
         self.page = page
         self.page.title = "Job Journal"
+        self.page.theme_mode = ft.ThemeMode.LIGHT
         self.page.bgcolor = BG_CANVAS
         self.page.padding = 0
         self.page.window.width = 1320

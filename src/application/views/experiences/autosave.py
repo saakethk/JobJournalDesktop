@@ -93,6 +93,7 @@ class AutosaveMixin:
         self._set_dirty_ui()
 
     def _cancel_autosave(self) -> None:
+        self._autosave_gen = getattr(self, "_autosave_gen", 0) + 1
         timer = self._autosave_timer
         self._autosave_timer = None
         if timer is not None:
@@ -100,6 +101,22 @@ class AutosaveMixin:
 
     def _schedule_autosave(self) -> None:
         self._cancel_autosave()
+        if hasattr(self.page, "run_task"):
+            import asyncio
+
+            gen = getattr(self, "_autosave_gen", 0) + 1
+            self._autosave_gen = gen
+
+            async def _debounced() -> None:
+                await asyncio.sleep(self._autosave_delay_sec)
+                if getattr(self, "_autosave_gen", 0) != gen:
+                    return
+                if self.ed_dirty or self._quick_draft.strip():
+                    self._persist_current_doc(silent=True)
+
+            self.page.run_task(_debounced)
+            return
+
         timer = threading.Timer(self._autosave_delay_sec, self._autosave_tick)
         timer.daemon = True
         self._autosave_timer = timer

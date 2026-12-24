@@ -198,7 +198,7 @@ class ExperiencesView(TreeMixin, PreviewMixin, EditorMixin, LinkSuggestionsMixin
         try:
             self.page.update()
         except Exception as exc:
-            logger.debug("page.update skipped: %s", exc)
+            logger.warning("page.update skipped: %s", exc)
 
     def _notify_changed(self) -> None:
         if self.on_memory_changed:

@@ -466,6 +466,199 @@ class SettingsView:
         self.refresh()
         self.safe_update()
 
+    def _build_template_section(self) -> ft.Control:
+        style = self.state.get_export_style()
+        fonts = self.state.get_available_fonts()
+        draft: dict[str, str] = {
+            "font_name": style.font_name,
+            "font_size_pt": str(style.font_size_pt),
+            "margin_inches": str(style.margin_inches),
+            "accent_color": style.accent_color,
+            "body_color": style.body_color,
+        }
+
+        accent_swatch = ft.Container(
+            width=20,
+            height=20,
+            border_radius=4,
+            bgcolor=style.accent_color,
+            border=ft.Border.all(1, BORDER),
+        )
+        body_swatch = ft.Container(
+            width=20,
+            height=20,
+            border_radius=4,
+            bgcolor=style.body_color,
+            border=ft.Border.all(1, BORDER),
+        )
+
+        def _update_swatch(swatch: ft.Container, val: str) -> None:
+            clean = val.strip().lstrip("#")
+            if len(clean) == 6 and all(c in "0123456789abcdefABCDEF" for c in clean):
+                swatch.bgcolor = f"#{clean.upper()}"
+                self.safe_update()
+
+        def _save_template(_) -> None:
+            try:
+                self.state.save_export_style({
+                    "font_name": draft["font_name"],
+                    "font_size_pt": float(draft["font_size_pt"]),
+                    "margin_inches": float(draft["margin_inches"]),
+                    "accent_color": draft["accent_color"],
+                    "body_color": draft["body_color"],
+                })
+                self._status_label.value = "Saved"
+                self.show_snack("Resume template saved.", False)
+                self.refresh()
+                self.safe_update()
+            except Exception as exc:
+                self.show_snack(f"Invalid template setting: {exc}", True)
+
+        def _reset_template(_) -> None:
+            self.state.reset_export_style()
+            self.show_snack("Resume template reset to defaults.", False)
+            self.refresh()
+            self.safe_update()
+
+        font_dropdown = ft.Dropdown(
+            value=style.font_name if style.font_name in fonts else fonts[0],
+            options=[
+                ft.dropdown.Option(
+                    key=f,
+                    text=f,
+                    style=ft.ButtonStyle(color=TEXT_PRIMARY),
+                )
+                for f in fonts
+            ],
+            text_size=13,
+            color=TEXT_PRIMARY,
+            text_style=ft.TextStyle(size=13, color=TEXT_PRIMARY),
+            dense=True,
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            border_color=BORDER,
+            bgcolor=BG_CARD,
+            fill_color=BG_CARD,
+            on_select=lambda e: draft.__setitem__("font_name", e.control.value or fonts[0]),
+        )
+
+        def _small_field(key: str, width: int = 110, hint: str = "") -> ft.TextField:
+            return ft.TextField(
+                value=draft[key],
+                hint_text=hint,
+                text_size=13,
+                color=TEXT_PRIMARY,
+                cursor_color=TEXT_PRIMARY,
+                hint_style=ft.TextStyle(size=13, color=TEXT_MUTED),
+                dense=True,
+                width=width,
+                bgcolor=BG_CARD,
+                border_color=BORDER,
+                content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                on_change=lambda e, k=key: draft.__setitem__(k, e.control.value or ""),
+            )
+
+        accent_field = ft.TextField(
+            value=draft["accent_color"],
+            hint_text="#1F3A5F",
+            text_size=13,
+            color=TEXT_PRIMARY,
+            cursor_color=TEXT_PRIMARY,
+            hint_style=ft.TextStyle(size=13, color=TEXT_MUTED),
+            dense=True,
+            width=110,
+            bgcolor=BG_CARD,
+            border_color=BORDER,
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            on_change=lambda e: (
+                draft.__setitem__("accent_color", e.control.value or ""),
+                _update_swatch(accent_swatch, e.control.value or ""),
+            ),
+        )
+        body_field = ft.TextField(
+            value=draft["body_color"],
+            hint_text="#222222",
+            text_size=13,
+            color=TEXT_PRIMARY,
+            cursor_color=TEXT_PRIMARY,
+            hint_style=ft.TextStyle(size=13, color=TEXT_MUTED),
+            dense=True,
+            width=110,
+            bgcolor=BG_CARD,
+            border_color=BORDER,
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            on_change=lambda e: (
+                draft.__setitem__("body_color", e.control.value or ""),
+                _update_swatch(body_swatch, e.control.value or ""),
+            ),
+        )
+
+        return ft.Container(
+            padding=ft.Padding.only(top=6, bottom=14),
+            content=ft.Column(
+                spacing=10,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Column(
+                        spacing=2,
+                        controls=[
+                            ft.Text("Resume Template", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                            ft.Text(
+                                "Applies to both DOCX and PDF exports.",
+                                size=12,
+                                color=TEXT_MUTED,
+                            ),
+                        ],
+                    ),
+                    ft.Container(
+                        bgcolor=SURFACE_SOFT,
+                        border=ft.Border.all(1, BORDER),
+                        border_radius=RADIUS_SM,
+                        padding=ft.Padding.all(12),
+                        content=ft.Column(
+                            spacing=10,
+                            controls=[
+                                kv_row("Font", font_dropdown),
+                                kv_row(
+                                    "Font size (pt)",
+                                    _small_field("font_size_pt", hint="9.0"),
+                                ),
+                                kv_row(
+                                    "Margins (in)",
+                                    _small_field("margin_inches", hint="0.5"),
+                                ),
+                                kv_row(
+                                    "Accent color",
+                                    ft.Row(
+                                        spacing=8,
+                                        tight=True,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[accent_swatch, accent_field],
+                                    ),
+                                ),
+                                kv_row(
+                                    "Primary color",
+                                    ft.Row(
+                                        spacing=8,
+                                        tight=True,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        controls=[body_swatch, body_field],
+                                    ),
+                                ),
+                                ft.Row(
+                                    alignment=ft.MainAxisAlignment.END,
+                                    spacing=8,
+                                    controls=[
+                                        outline_button("Reset", on_click=_reset_template),
+                                        soft_action_button("Save template", on_click=_save_template),
+                                    ],
+                                ),
+                            ],
+                        ),
+                    ),
+                ],
+            ),
+        )
+
     def _build_prompts_section(self) -> ft.Control:
         prompts = self.state.list_prompts()
         rows: list[ft.Control] = []
@@ -581,6 +774,8 @@ class SettingsView:
 
         section_controls: list[ft.Control] = [toggle]
         if self._advanced_open:
+            section_controls.append(self._build_template_section())
+            section_controls.append(ft.Divider(height=1, color=BORDER))
             usage = self.state.get_token_usage()
             total_calls = int(usage.get("calls") or 0)
             in_tok = int(usage.get("input_tokens") or 0)

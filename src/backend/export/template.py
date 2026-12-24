@@ -63,7 +63,8 @@ class DefaultTemplate(Template):
         self.accent_hex = accent_color.lstrip("#")
         self.accent_rgb = RGBColor.from_string(self.accent_hex)
         self.muted_rgb = RGBColor.from_string(muted_color.lstrip("#"))
-        self.body_rgb = RGBColor.from_string(body_color.lstrip("#"))
+        self.body_hex = body_color.lstrip("#")
+        self.body_rgb = RGBColor.from_string(self.body_hex)
         self.link_hex = link_color.lstrip("#")
 
     def render_resume(self, resume: Resume) -> DocxDocument:
@@ -191,6 +192,8 @@ class DefaultTemplate(Template):
         url: str,
         size_pt: Optional[float] = None,
         color: Optional[str] = None,
+        bold: bool = False,
+        underline: bool = True,
     ) -> None:
         r_id = paragraph.part.relate_to(url, RT.HYPERLINK, is_external=True)
         pt_val = str(int((size_pt if size_pt is not None else self.font_size_pt) * 2))
@@ -199,7 +202,10 @@ class DefaultTemplate(Template):
         r_pr.append(self._oxml("w:rFonts", **{"w:ascii": self.font_name, "w:hAnsi": self.font_name}))
         r_pr.append(self._oxml("w:sz", **{"w:val": pt_val}))
         r_pr.append(self._oxml("w:color", **{"w:val": (color or self.link_hex).lstrip("#")}))
-        r_pr.append(self._oxml("w:u", **{"w:val": "single"}))
+        if bold:
+            r_pr.append(self._oxml("w:b"))
+        if underline:
+            r_pr.append(self._oxml("w:u", **{"w:val": "single"}))
 
         t = self._oxml("w:t")
         t.text = text
@@ -340,10 +346,10 @@ class DefaultTemplate(Template):
         p.paragraph_format.tab_stops.add_tab_stop(
             Inches(content_width), WD_TAB_ALIGNMENT.RIGHT
         )
-        self._add_run(p, item.title, bold=True)
         if item.link:
-            self._add_run(p, "  |  ", color=self.muted_rgb)
-            self._add_hyperlink(p, text="Link", url=item.link)
+            self._add_hyperlink(p, text=item.title, url=item.link, color=self.body_hex, bold=True)
+        else:
+            self._add_run(p, item.title, bold=True)
         date_range = self._format_date_range(item.start_date, item.end_date)
         if date_range:
             self._add_run(p, f"\t{date_range}", color=self.muted_rgb)
