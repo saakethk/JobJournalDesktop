@@ -176,13 +176,13 @@ cp assets/square_logo.png assets/icon.png
 
 ```bash
 # macOS (Apple Silicon)
-flet build macos --yes --arch arm64 --module-name src.__main__ --project "Job Journal"
+flet build macos --yes --arch arm64 --project "Job Journal"
 
 # Windows
-flet build windows --yes --module-name src.__main__ --project "Job Journal"
+flet build windows --yes --project "Job Journal"
 
 # Linux
-flet build linux --yes --module-name src.__main__ --project "Job Journal"
+flet build linux --yes --project "Job Journal"
 ```
 
 *(Outputs are placed under `build/<platform>/`.)*
