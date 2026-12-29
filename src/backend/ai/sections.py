@@ -52,11 +52,18 @@ def parse_job_description(llm: LLMClient, text: str) -> tuple[str, str, str, Par
     return parsed.company.strip(), parsed.job_title.strip(), deadline, parsed
 
 
-def gen_bullets(llm: LLMClient, desc: ParsedJobDesc, exp: Any) -> BulletsOutput:
+def gen_bullets(
+    llm: LLMClient,
+    desc: ParsedJobDesc,
+    exp: Any,
+    *,
+    context: Optional[str] = None,
+) -> BulletsOutput:
     job_reqs = "\n".join(desc.requirements)
+    exp_context = context if context is not None else exp.content
     messages = [
         SystemMessage(content=load_prompt("bullet_gen")),
-        HumanMessage(content=f"Job Reqs:\n{job_reqs}\n\nExperience Context:\n{exp.content}"),
+        HumanMessage(content=f"Job Reqs:\n{job_reqs}\n\nExperience Context:\n{exp_context}"),
     ]
     return llm.structured(BulletsOutput, messages, step="gen_bullets")
 
@@ -155,14 +162,44 @@ def build_education(
     return Section(title="Education", items=items) if items else None
 
 
+def _format_exp_context(exp: Any, *, heading: str = "") -> str:
+    meta = getattr(exp, "metadata", None)
+    title = str(getattr(meta, "title", "") or "").strip()
+    company = str(getattr(meta, "company", "") or "").strip()
+    exp_type = str(getattr(meta, "type", "") or "").strip()
+    label = " — ".join(p for p in (title, company) if p) or str(getattr(exp, "id", ""))
+    if exp_type:
+        label = f"{label} ({exp_type})"
+    body = str(getattr(exp, "content", "") or "").strip()
+    prefix = f"{heading}{label}" if heading else label
+    return f"{prefix}\n{body}" if body else prefix
+
+
+def _build_combined_exp_context(raw_mem: Any, root_exp: Any) -> str:
+    sections: list[str] = []
+    visited: set[str] = set()
+
+    def _walk(node: Any, depth: int) -> None:
+        node_id = getattr(node, "id", None)
+        if node_id is not None:
+            if node_id in visited:
+                return
+            visited.add(node_id)
+        if depth == 0:
+            sections.append(_format_exp_context(node, heading="Primary Experience: "))
+        else:
+            indent = "  " * (depth - 1)
+            sections.append(_format_exp_context(node, heading=f"{indent}Sub-experience: "))
+        for child in raw_mem.get_children(node.id):
+            _walk(child, depth + 1)
+
+    _walk(root_exp, 0)
+    return "\n\n".join(sections)
+
+
 def _collect_bullets(llm: LLMClient, desc: ParsedJobDesc, raw_mem: Any, root_exp: Any) -> list[Bullet]:
-    bullets: list[Bullet] = []
-    stack = [root_exp]
-    while stack:
-        current = stack.pop()
-        bullets.extend(gen_bullets(llm, desc, current).bullets)
-        stack.extend(raw_mem.get_children(current.id))
-    return bullets
+    context = _build_combined_exp_context(raw_mem, root_exp)
+    return list(gen_bullets(llm, desc, root_exp, context=context).bullets)
 
 
 def build_exp_section(

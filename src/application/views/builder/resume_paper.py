@@ -49,6 +49,16 @@ class ResumePaperMixin:
             self.refresh()
             self.safe_update()
 
+        def _move_bullet(si: int, ii: int, bi: int, delta: int) -> None:
+            bullets = sections[si]["items"][ii].get("bullets", [])
+            ni = bi + delta
+            if 0 <= ni < len(bullets):
+                self._push_undo()
+                bullets[bi], bullets[ni] = bullets[ni], bullets[bi]
+                _save()
+                self.refresh()
+                self.safe_update()
+
         def _del_item(si: int, ii: int) -> None:
             self._push_undo()
             sections[si]["items"].pop(ii)
@@ -158,7 +168,8 @@ class ResumePaperMixin:
                         ),
                     )
                     controls.append(header_row)
-                    for bi, b in enumerate(item.get("bullets", [])):
+                    bullets = item.get("bullets", [])
+                    for bi, b in enumerate(bullets):
                         controls.append(
                             ft.Row(
                                 spacing=4,
@@ -172,15 +183,43 @@ class ResumePaperMixin:
                                         expand=True,
                                         hint_text="Describe impact...",
                                     ),
-                                    ft.IconButton(
-                                        ft.Icons.CLOSE,
-                                        icon_size=12,
-                                        icon_color=BORDER,
-                                        padding=0,
-                                        width=18,
-                                        height=22,
-                                        tooltip="Remove bullet",
-                                        on_click=lambda _, s=si, j=ii, idx=bi: _del_bullet(s, j, idx),
+                                    ft.Row(
+                                        spacing=0,
+                                        tight=True,
+                                        controls=[
+                                            ft.IconButton(
+                                                ft.Icons.ARROW_UPWARD,
+                                                icon_size=12,
+                                                icon_color=BORDER,
+                                                padding=0,
+                                                width=18,
+                                                height=22,
+                                                tooltip="Move bullet up",
+                                                disabled=(bi == 0),
+                                                on_click=lambda _, s=si, j=ii, idx=bi: _move_bullet(s, j, idx, -1),
+                                            ),
+                                            ft.IconButton(
+                                                ft.Icons.ARROW_DOWNWARD,
+                                                icon_size=12,
+                                                icon_color=BORDER,
+                                                padding=0,
+                                                width=18,
+                                                height=22,
+                                                tooltip="Move bullet down",
+                                                disabled=(bi == len(bullets) - 1),
+                                                on_click=lambda _, s=si, j=ii, idx=bi: _move_bullet(s, j, idx, 1),
+                                            ),
+                                            ft.IconButton(
+                                                ft.Icons.CLOSE,
+                                                icon_size=12,
+                                                icon_color=BORDER,
+                                                padding=0,
+                                                width=18,
+                                                height=22,
+                                                tooltip="Remove bullet",
+                                                on_click=lambda _, s=si, j=ii, idx=bi: _del_bullet(s, j, idx),
+                                            ),
+                                        ],
                                     ),
                                 ],
                             )

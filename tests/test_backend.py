@@ -559,6 +559,54 @@ class TestResumeGraph(unittest.TestCase):
             reset = reloaded.reset_generation_config()
             self.assertEqual(reset, ResumeGenerationConfig())
 
+    def test_collect_bullets_combines_parent_and_child_context(self) -> None:
+        from src.backend.ai.sections import _collect_bullets
+
+        parent = ExpDoc(
+            id="work_1",
+            metadata=ExpMeta(type="work", title="Data Science Intern", company="Acme", start_date="2025-05", end_date="Present"),
+            content="Supported marine analytics.",
+        )
+        child = ExpDoc(
+            id="proj_1",
+            metadata=ExpMeta(type="project", title="AIS Pipeline", start_date="2025-06", end_date="2025-08"),
+            content="Built DuckDB ETL pipeline.",
+        )
+        grandchild = ExpDoc(
+            id="proj_2",
+            metadata=ExpMeta(type="project", title="ZST Streamer", start_date="2025-07", end_date="2025-08"),
+            content="Decompressed .zst vessel logs.",
+        )
+        raw_mem = _FakeRawMem(
+            docs={"work_1": parent, "proj_1": child, "proj_2": grandchild},
+            children={"work_1": [child], "proj_1": [grandchild, parent]},
+        )
+
+        captured_prompts: list[str] = []
+
+        class _FakeLLM:
+            def structured(self, schema, messages, *, step="structured"):
+                if schema is BulletsOutput:
+                    captured_prompts.append(str(messages[-1].content))
+                    return BulletsOutput(bullets=[Bullet(bullet="Combined bullet", bullet_format="XYZ")])
+                raise AssertionError(f"Unexpected schema: {schema}")
+
+        bullets = _collect_bullets(
+            _FakeLLM(),  # type: ignore[arg-type]
+            ParsedJobDesc(job_title="DS Intern", company="Acme", requirements=["Python", "DuckDB"]),
+            raw_mem,
+            parent,
+        )
+        self.assertEqual(len(captured_prompts), 1)
+        prompt = captured_prompts[0]
+        self.assertIn("Data Science Intern", prompt)
+        self.assertIn("Supported marine analytics.", prompt)
+        self.assertIn("AIS Pipeline", prompt)
+        self.assertIn("Built DuckDB ETL pipeline.", prompt)
+        self.assertIn("ZST Streamer", prompt)
+        self.assertIn("Decompressed .zst vessel logs.", prompt)
+        self.assertEqual([b.bullet for b in bullets], ["Combined bullet"])
+
 
 if __name__ == "__main__":
     unittest.main()
