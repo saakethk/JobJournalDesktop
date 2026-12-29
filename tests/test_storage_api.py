@@ -201,6 +201,75 @@ class TestStorageAndAPI(unittest.TestCase):
             reloaded.save_github_settings("", "")
             self.assertEqual(reloaded.get_github_settings(), {"owner": "", "repo": ""})
 
+    def test_github_autosync_triggers_only_when_linked_and_debounces(self) -> None:
+        import threading
+        import time
+
+        from src.backend.models import UpdateRepoResult
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "default_apps" / "applications.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+                github_sync_debounce_sec=0.05,
+            )
+            api.settings_store.secrets = SecretStore(backend=_MemKeyring())
+            exp_dir = root / "experiences"
+            exp_dir.mkdir()
+            api.set_experiences_dir(exp_dir)
+
+            calls: list[tuple[str, str | None]] = []
+            done = threading.Event()
+
+            def _fake_sync(repo: str, owner=None):
+                calls.append((repo, owner))
+                done.set()
+                return UpdateRepoResult(
+                    up_to_date=False,
+                    owner=owner or "octocat",
+                    repo=repo,
+                    branch="main",
+                    updated_files=["profile.json"],
+                    deleted_files=[],
+                )
+
+            api.memory.sync_to_github = _fake_sync  # type: ignore[method-assign]
+
+            # Not linked yet -> no autosync.
+            api.update_profile("Ada", "Lovelace")
+            time.sleep(0.12)
+            self.assertEqual(calls, [])
+
+            # Auth + repo saved, but remote not attached yet -> no autosync.
+            (root / "auth.json").write_text("{}", encoding="utf-8")
+            api.save_github_settings("octocat", "JobJournalExperiences")
+            api.update_profile("Ada", "Byron")
+            time.sleep(0.12)
+            self.assertEqual(calls, [])
+
+            # Mark remote attached -> debounced rapid edits collapse into a single sync.
+            api.memory.update_reserved("meta", {"attached_remote": True})
+            exp_id = api.create_experience_id("Engine")
+            api.save_experience(exp_id, {"type": "project", "title": "Engine", "start_date": "2024-01"}, "v1")
+            api.save_experience(exp_id, {"type": "project", "title": "Engine", "start_date": "2024-01"}, "v2")
+            api.update_links({"GitHub": "https://github.com/octocat"})
+            self.assertTrue(done.wait(timeout=2.0))
+            time.sleep(0.1)
+            self.assertEqual(calls, [("JobJournalExperiences", "octocat")])
+            self.assertIn("Auto-synced", api.get_github_sync_status()["message"])
+
+            # Disabling autosync prevents further pushes.
+            calls.clear()
+            done.clear()
+            api.set_github_autosync(False)
+            self.assertFalse(api.is_github_autosync_enabled())
+            api.update_skills({"Languages": ["Python"]})
+            time.sleep(0.12)
+            self.assertEqual(calls, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any, Optional
@@ -47,6 +49,8 @@ from .storage import (
 )
 from .storage.memory import validate_experiences_dir
 
+logger = logging.getLogger(__name__)
+
 
 class JobJournalAPI:
     """Flat API surface composing storage, AI generation, agent editing, and exports."""
@@ -58,11 +62,18 @@ class JobJournalAPI:
         apps_path: str | Path = DEFAULT_APPS_PATH,
         auth_path: str | Path = DEFAULT_AUTH_PATH,
         output_dir: str | Path = DEFAULT_OUTPUT_DIR,
+        github_sync_debounce_sec: float = 5.0,
     ) -> None:
         self.settings_store = SettingsStore(settings_path)
         _set_prompts_override_dir(self.settings_store.path.parent / "prompts")
         self.auth_path = Path(auth_path)
         self.output_dir = Path(output_dir)
+        self._gh_sync_debounce_sec = max(0.0, float(github_sync_debounce_sec))
+        self._gh_sync_lock = threading.Lock()
+        self._gh_sync_timer: Optional[threading.Timer] = None
+        self._gh_sync_running = False
+        self._gh_sync_pending = False
+        self._gh_sync_status: dict[str, str] = {"state": "idle", "message": ""}
 
         cfg = self.settings_store.load()
         saved_dir = str(cfg.get("experiences_dir") or "").strip()
@@ -91,10 +102,12 @@ class JobJournalAPI:
         return dict(self.memory.reserved_file_info.get("profile.json", {}))
 
     def update_profile(self, first_name: str, last_name: str) -> dict[str, Any]:
-        return self.memory.update_reserved(
+        result = self.memory.update_reserved(
             "profile",
             {"first_name": first_name.strip(), "last_name": last_name.strip()},
         )
+        self._schedule_github_autosync()
+        return result
 
     def get_links(self) -> dict[str, str]:
         raw = self.memory.reserved_file_info.get("links.json", {})
@@ -103,6 +116,7 @@ class JobJournalAPI:
     def update_links(self, links: dict[str, str]) -> dict[str, str]:
         payload = {k: v.strip() for k, v in links.items() if v.strip()}
         saved = self.memory.update_reserved("links", payload, merge=False)
+        self._schedule_github_autosync()
         return {k: str(v) for k, v in saved.items() if k != "type"}
 
     def get_skills(self) -> dict[str, list[str]]:
@@ -115,6 +129,7 @@ class JobJournalAPI:
 
     def update_skills(self, skills: dict[str, list[str]]) -> dict[str, list[str]]:
         saved = self.memory.update_reserved("skills", skills, merge=False)
+        self._schedule_github_autosync()
         return {
             k: list(v) if isinstance(v, list) else [str(v)]
             for k, v in saved.items()
@@ -157,19 +172,27 @@ class JobJournalAPI:
         category_path: Optional[str] = None,
         parent_id: Optional[str] = None,
     ) -> Path:
-        return self.memory.upsert_exp(
+        path = self.memory.upsert_exp(
             exp_id=exp_id,
             metadata=metadata,
             content=content,
             category_path=category_path,
             parent_id=parent_id,
         )
+        self._schedule_github_autosync()
+        return path
 
     def delete_experience(self, exp_id: str) -> bool:
-        return self.memory.delete_exp(exp_id)
+        deleted = self.memory.delete_exp(exp_id)
+        if deleted:
+            self._schedule_github_autosync()
+        return deleted
 
     def move_experience_parent(self, exp_id: str, new_parent_id: Optional[str]) -> bool:
-        return self.memory.move_exp_parent(exp_id, new_parent_id)
+        moved = self.memory.move_exp_parent(exp_id, new_parent_id)
+        if moved:
+            self._schedule_github_autosync()
+        return moved
 
     def list_applications(self) -> list[ApplicationRecord]:
         return self.applications.applications
@@ -415,6 +438,7 @@ class JobJournalAPI:
             new_mem.init_experiences()
             created_files = sorted(MemoryStore.RESERVED_FILES - existed_before)
 
+        self._cancel_github_autosync()
         self.memory = new_mem
         self._is_default_dir = path == DEFAULT_EXPERIENCES_DIR.resolve()
         if persist:
@@ -422,6 +446,7 @@ class JobJournalAPI:
         return len(self.memory.docs), created_files
 
     def reset_experiences_dir(self, *, persist: bool = True) -> int:
+        self._cancel_github_autosync()
         default_dir = DEFAULT_EXPERIENCES_DIR.resolve()
         self.memory = MemoryStore(root_dir=default_dir, auth_checkpoint_path=self.auth_path)
         self._is_default_dir = True
@@ -522,11 +547,97 @@ class JobJournalAPI:
             "github_repo": repo.strip() or None,
         })
 
+    def is_github_autosync_enabled(self) -> bool:
+        return bool(self.settings_store.load().get("github_autosync", True))
+
+    def set_github_autosync(self, enabled: bool) -> None:
+        self.settings_store.update({"github_autosync": bool(enabled)})
+        if not enabled:
+            self._cancel_github_autosync()
+
+    def get_github_sync_status(self) -> dict[str, str]:
+        with self._gh_sync_lock:
+            return dict(self._gh_sync_status)
+
+    def _github_autosync_target(self) -> Optional[tuple[Optional[str], str]]:
+        if not self.is_github_autosync_enabled():
+            return None
+        if not self.auth_path.exists():
+            return None
+        if not bool(self.get_memory_meta().get("attached_remote")):
+            return None
+        gh_cfg = self.get_github_settings()
+        repo = gh_cfg["repo"].strip()
+        if not repo:
+            return None
+        owner = gh_cfg["owner"].strip() or None
+        return owner, repo
+
+    def _cancel_github_autosync(self) -> None:
+        with self._gh_sync_lock:
+            timer = self._gh_sync_timer
+            self._gh_sync_timer = None
+            self._gh_sync_pending = False
+        if timer is not None:
+            timer.cancel()
+
+    def _schedule_github_autosync(self, *, immediate: bool = False) -> None:
+        if self._github_autosync_target() is None:
+            return
+        delay = 0.0 if immediate else self._gh_sync_debounce_sec
+        with self._gh_sync_lock:
+            if self._gh_sync_timer is not None:
+                self._gh_sync_timer.cancel()
+            if self._gh_sync_running:
+                self._gh_sync_pending = True
+                return
+            timer = threading.Timer(delay, self._run_github_autosync)
+            timer.daemon = True
+            self._gh_sync_timer = timer
+            timer.start()
+
+    def _run_github_autosync(self) -> None:
+        with self._gh_sync_lock:
+            self._gh_sync_timer = None
+            if self._gh_sync_running:
+                self._gh_sync_pending = True
+                return
+            target = self._github_autosync_target()
+            if target is None:
+                return
+            self._gh_sync_running = True
+            self._gh_sync_pending = False
+            self._gh_sync_status = {"state": "syncing", "message": "Auto-syncing to GitHub..."}
+
+        owner, repo = target
+        try:
+            res = self.memory.sync_to_github(repo=repo, owner=owner)
+            if res.up_to_date:
+                msg = f"Auto-synced · {res.owner}/{res.repo} ({res.branch}) up to date."
+            else:
+                msg = f"Auto-synced {res.owner}/{res.repo} ({len(res.updated_files)} updated)."
+            new_status = {"state": "idle", "message": msg}
+        except Exception as exc:
+            logger.warning("GitHub auto-sync failed: %s", exc)
+            new_status = {"state": "error", "message": f"Auto-sync failed: {exc}"}
+
+        run_followup = False
+        with self._gh_sync_lock:
+            self._gh_sync_status = new_status
+            self._gh_sync_running = False
+            if self._gh_sync_pending:
+                self._gh_sync_pending = False
+                run_followup = self._github_autosync_target() is not None
+        if run_followup:
+            self._schedule_github_autosync(immediate=True)
+
     def authenticate_github(self) -> Generator[Any, None, None]:
         return self.memory.authenticate_github()
 
     def push_to_github(self, repo: str, owner: Optional[str] = None) -> UpdateRepoResult:
+        self._cancel_github_autosync()
         return self.memory.sync_to_github(repo=repo, owner=owner)
 
     def pull_from_github(self, repo: str, owner: Optional[str] = None) -> Any:
+        self._cancel_github_autosync()
         return self.memory.pull_from_github(repo=repo, owner=owner)

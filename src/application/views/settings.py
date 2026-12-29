@@ -418,27 +418,59 @@ class SettingsView:
                 ft.Container(
                     padding=ft.Padding.only(top=8),
                     content=ft.Row(
-                        alignment=ft.MainAxisAlignment.END,
-                        spacing=8,
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
-                            soft_action_button(
-                                "Push",
-                                icon=ft.Icons.CLOUD_UPLOAD_OUTLINED,
-                                disabled=self.github_busy,
-                                on_click=lambda _: self._sync_github(push=True),
+                            ft.Row(
+                                spacing=8,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                controls=[
+                                    ft.Switch(
+                                        value=self.state.is_github_autosync_enabled(),
+                                        active_color=BRAND,
+                                        scale=0.8,
+                                        on_change=lambda e: self._toggle_github_autosync(bool(e.control.value)),
+                                    ),
+                                    ft.Text(
+                                        "Auto-sync on save"
+                                        if meta_data.get("attached_remote") and self.github_repo.strip()
+                                        else "Auto-sync (push or pull once to link)",
+                                        size=12.5,
+                                        color=TEXT_SECONDARY,
+                                    ),
+                                ],
                             ),
-                            soft_action_button(
-                                "Pull",
-                                icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
-                                disabled=self.github_busy,
-                                on_click=lambda _: self._sync_github(push=False),
+                            ft.Row(
+                                spacing=8,
+                                controls=[
+                                    soft_action_button(
+                                        "Push",
+                                        icon=ft.Icons.CLOUD_UPLOAD_OUTLINED,
+                                        disabled=self.github_busy,
+                                        on_click=lambda _: self._sync_github(push=True),
+                                    ),
+                                    soft_action_button(
+                                        "Pull",
+                                        icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
+                                        disabled=self.github_busy,
+                                        on_click=lambda _: self._sync_github(push=False),
+                                    ),
+                                ],
                             ),
                         ],
                     ),
                 ),
             ])
 
-        if self.github_status:
+        sync_status_info = self.state.get_github_sync_status()
+        display_status = self.github_status or sync_status_info.get("message", "")
+        show_spinner = self.github_busy or (not self.github_status and sync_status_info.get("state") == "syncing")
+        status_color = (
+            DANGER_TEXT
+            if not self.github_status and sync_status_info.get("state") == "error"
+            else TEXT_SECONDARY
+        )
+        if display_status:
             items.append(
                 ft.Container(
                     padding=ft.Padding.only(top=6),
@@ -447,9 +479,9 @@ class SettingsView:
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         controls=[
                             ft.ProgressRing(width=14, height=14, stroke_width=2, color=BRAND)
-                            if self.github_busy
+                            if show_spinner
                             else ft.Container(),
-                            ft.Text(self.github_status, size=12, color=TEXT_SECONDARY, expand=True),
+                            ft.Text(display_status, size=12, color=status_color, expand=True),
                         ],
                     ),
                 )
@@ -1107,6 +1139,16 @@ class SettingsView:
     def _persist_github(self) -> None:
         self.state.save_github_settings(self.github_owner, self.github_repo)
         self._status_label.value = "Saved"
+
+    def _toggle_github_autosync(self, enabled: bool) -> None:
+        self.state.set_github_autosync(enabled)
+        self._status_label.value = "Saved"
+        self.show_snack(
+            "GitHub auto-sync enabled." if enabled else "GitHub auto-sync disabled.",
+            False,
+        )
+        self.refresh()
+        self.safe_update()
 
     def _sync_github(self, push: bool) -> None:
         repo = self.github_repo.strip()

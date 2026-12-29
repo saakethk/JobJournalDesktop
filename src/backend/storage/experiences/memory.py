@@ -284,6 +284,8 @@ class Memory:
                 dest.write_text(item.content, encoding="utf-8")
 
         self.reload()
+        if (self.root_dir / "meta.json").exists():
+            self.update_reserved("meta", {"attached_remote": True})
         return self.root_dir
 
     # Internal Helpers
