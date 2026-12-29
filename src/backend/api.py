@@ -489,6 +489,19 @@ class JobJournalAPI:
     def get_github_auth_state(self) -> tuple[bool, str]:
         return self.memory.github_auth_state()
 
+    def get_github_settings(self) -> dict[str, str]:
+        cfg = self.settings_store.load()
+        return {
+            "owner": str(cfg.get("github_owner") or ""),
+            "repo": str(cfg.get("github_repo") or ""),
+        }
+
+    def save_github_settings(self, owner: str, repo: str) -> None:
+        self.settings_store.update({
+            "github_owner": owner.strip() or None,
+            "github_repo": repo.strip() or None,
+        })
+
     def authenticate_github(self) -> Generator[Any, None, None]:
         return self.memory.authenticate_github()
 

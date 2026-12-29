@@ -174,6 +174,33 @@ class TestStorageAndAPI(unittest.TestCase):
             self.assertEqual(reloaded.get_usage_summary()["calls"], 0)
             self.assertNotIn("token_usage", store.load())
 
+    def test_github_settings_persist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = self._make_api(root)
+            self.assertEqual(api.get_github_settings(), {"owner": "", "repo": ""})
+
+            api.save_github_settings("  octocat  ", "  JobJournalExperiences  ")
+            self.assertEqual(
+                api.get_github_settings(),
+                {"owner": "octocat", "repo": "JobJournalExperiences"},
+            )
+
+            reloaded = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "default_apps" / "applications.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            reloaded.settings_store.secrets = SecretStore(backend=_MemKeyring())
+            self.assertEqual(
+                reloaded.get_github_settings(),
+                {"owner": "octocat", "repo": "JobJournalExperiences"},
+            )
+
+            reloaded.save_github_settings("", "")
+            self.assertEqual(reloaded.get_github_settings(), {"owner": "", "repo": ""})
+
 
 if __name__ == "__main__":
     unittest.main()

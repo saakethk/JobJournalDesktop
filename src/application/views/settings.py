@@ -62,8 +62,9 @@ class SettingsView:
         self._ai_test_ok: Optional[bool] = None
         self._status_label = ft.Text("", size=12, color=TEXT_MUTED)
 
-        self.github_repo: str = "job-journal-experiences"
-        self.github_owner: str = ""
+        gh_cfg = state.get_github_settings()
+        self.github_repo: str = gh_cfg.get("repo", "") or "job-journal-experiences"
+        self.github_owner: str = gh_cfg.get("owner", "")
         self.github_status: str = ""
         self.github_busy: bool = False
         self.device_code: Optional[DeviceCodeRes] = None
@@ -400,6 +401,8 @@ class SettingsView:
                             expand=1,
                             height=36,
                             on_change=lambda e: setattr(self, "github_owner", e.control.value or ""),
+                            on_blur=lambda _: self._persist_github(),
+                            on_submit=lambda _: self._persist_github(),
                         ),
                         compact_box(
                             self.github_repo,
@@ -407,6 +410,8 @@ class SettingsView:
                             expand=1,
                             height=36,
                             on_change=lambda e: setattr(self, "github_repo", e.control.value or ""),
+                            on_blur=lambda _: self._persist_github(),
+                            on_submit=lambda _: self._persist_github(),
                         ),
                     ],
                 ),
@@ -965,12 +970,17 @@ class SettingsView:
 
         run_bg(self.page, _work, on_done=_on_done, on_error=_on_error)
 
+    def _persist_github(self) -> None:
+        self.state.save_github_settings(self.github_owner, self.github_repo)
+        self._status_label.value = "Saved"
+
     def _sync_github(self, push: bool) -> None:
         repo = self.github_repo.strip()
         owner = self.github_owner.strip() or None
         if not repo:
             self.show_snack("Enter a GitHub repository name.", True)
             return
+        self._persist_github()
         self.github_busy = True
         self.github_status = "Pushing experiences to GitHub..." if push else "Pulling experiences from GitHub..."
         self.refresh()
