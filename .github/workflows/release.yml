@@ -58,7 +58,7 @@ jobs:
           cache: true
 
       - name: Install Flet CLI
-        run: python -m pip install --upgrade pip flet-cli
+        run: python -m pip install --upgrade pip "flet-cli==1.1.4"
 
       - name: Copy app icon for Flet bundle
         shell: bash
