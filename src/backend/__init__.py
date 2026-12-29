@@ -1,6 +1,6 @@
 """Job Journal backend package."""
 
-from .ai import LLMClient, LLMRanker, ModelConfig
+from .ai import LLMClient, LLMRanker, ModelConfig, ResumeGenerationConfig
 from .ai.agent import AgentProtocol, AgentReply, DocumentAgent
 from .api import JobJournalAPI
 from .codecs import (
@@ -81,6 +81,7 @@ __all__ = [
     "ProgressCallback",
     "ProjectItem",
     "Resume",
+    "ResumeGenerationConfig",
     "STAGES",
     "Section",
     "SettingsStore",

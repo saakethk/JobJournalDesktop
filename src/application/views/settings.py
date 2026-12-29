@@ -472,6 +472,138 @@ class SettingsView:
         self.refresh()
         self.safe_update()
 
+    def _build_generation_section(self) -> ft.Control:
+        cfg = self.state.get_generation_config()
+        draft: dict[str, str] = {
+            "experience_max_items": str(cfg.experience_max_items),
+            "experience_max_bullets": str(cfg.experience_max_bullets),
+            "extracurriculars_max_items": str(cfg.extracurriculars_max_items),
+            "extracurriculars_max_bullets": str(cfg.extracurriculars_max_bullets),
+            "projects_max_items": str(cfg.projects_max_items),
+            "skills_max_per_category": str(cfg.skills_max_per_category),
+            "education_max_courses": str(cfg.education_max_courses),
+        }
+
+        def _int_field(key: str, default: str) -> ft.TextField:
+            return ft.TextField(
+                value=draft[key],
+                hint_text=default,
+                keyboard_type=ft.KeyboardType.NUMBER,
+                text_size=13,
+                color=TEXT_PRIMARY,
+                cursor_color=TEXT_PRIMARY,
+                hint_style=ft.TextStyle(size=13, color=TEXT_MUTED),
+                dense=True,
+                width=68,
+                bgcolor=BG_CARD,
+                border_color=BORDER,
+                content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                on_change=lambda e, k=key: draft.__setitem__(k, e.control.value or ""),
+            )
+
+        def _pair(label: str, key: str, default: str) -> ft.Row:
+            return ft.Row(
+                spacing=6,
+                tight=True,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                controls=[
+                    ft.Text(label, size=12, color=TEXT_SECONDARY),
+                    _int_field(key, default),
+                ],
+            )
+
+        def _save_defaults(_) -> None:
+            try:
+                payload = {k: int(v.strip()) for k, v in draft.items()}
+                self.state.save_generation_config(payload)
+                self._status_label.value = "Saved"
+                self.show_snack("Resume generation defaults saved.", False)
+                self.refresh()
+                self.safe_update()
+            except Exception as exc:
+                self.show_snack(f"Invalid generation setting: {exc}", True)
+
+        def _reset_defaults(_) -> None:
+            self.state.reset_generation_config()
+            self.show_snack("Resume generation defaults reset.", False)
+            self.refresh()
+            self.safe_update()
+
+        return ft.Container(
+            padding=ft.Padding.only(top=6, bottom=14),
+            content=ft.Column(
+                spacing=10,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    ft.Column(
+                        spacing=2,
+                        controls=[
+                            ft.Text("Resume Generation", size=13, weight=ft.FontWeight.W_600, color=TEXT_PRIMARY),
+                            ft.Text(
+                                "Default item and bullet limits per section (set items/skills to 0 to omit).",
+                                size=12,
+                                color=TEXT_MUTED,
+                            ),
+                        ],
+                    ),
+                    ft.Container(
+                        bgcolor=SURFACE_SOFT,
+                        border=ft.Border.all(1, BORDER),
+                        border_radius=RADIUS_SM,
+                        padding=ft.Padding.all(12),
+                        content=ft.Column(
+                            spacing=10,
+                            controls=[
+                                kv_row(
+                                    "Experience",
+                                    ft.Row(
+                                        spacing=12,
+                                        tight=True,
+                                        controls=[
+                                            _pair("Items", "experience_max_items", "4"),
+                                            _pair("Bullets / item", "experience_max_bullets", "4"),
+                                        ],
+                                    ),
+                                ),
+                                kv_row(
+                                    "Extracurriculars",
+                                    ft.Row(
+                                        spacing=12,
+                                        tight=True,
+                                        controls=[
+                                            _pair("Items", "extracurriculars_max_items", "4"),
+                                            _pair("Bullets / item", "extracurriculars_max_bullets", "4"),
+                                        ],
+                                    ),
+                                ),
+                                kv_row(
+                                    "Projects",
+                                    _pair("Items", "projects_max_items", "4"),
+                                ),
+                                kv_row(
+                                    "Skills",
+                                    _pair("Per category", "skills_max_per_category", "10"),
+                                ),
+                                kv_row(
+                                    "Education",
+                                    _pair("Courses", "education_max_courses", "10"),
+                                    show_border=False,
+                                ),
+                                ft.Row(
+                                    alignment=ft.MainAxisAlignment.END,
+                                    spacing=8,
+                                    controls=[
+                                        outline_button("Reset", on_click=_reset_defaults),
+                                        soft_action_button("Save defaults", on_click=_save_defaults),
+                                    ],
+                                ),
+                            ],
+                        ),
+                    ),
+                ],
+            ),
+        )
+
     def _build_template_section(self) -> ft.Control:
         style = self.state.get_export_style()
         fonts = self.state.get_available_fonts()
@@ -780,6 +912,8 @@ class SettingsView:
 
         section_controls: list[ft.Control] = [toggle]
         if self._advanced_open:
+            section_controls.append(self._build_generation_section())
+            section_controls.append(ft.Divider(height=1, color=BORDER))
             section_controls.append(self._build_template_section())
             section_controls.append(ft.Divider(height=1, color=BORDER))
             usage = self.state.get_token_usage()

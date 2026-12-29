@@ -10,6 +10,7 @@ from .ai import (
     LLMClient,
     LLMRanker,
     ParsedJobDesc,
+    ResumeGenerationConfig,
     generate_cover_letter_doc,
     run_resume_graph,
 )
@@ -246,6 +247,7 @@ class JobJournalAPI:
             self.ranker,
             self.memory.raw,
             desc,
+            generation_config=self.get_generation_config(),
             on_progress=on_progress,
             max_concurrency=2,
             recursion_limit=10,
@@ -335,6 +337,24 @@ class JobJournalAPI:
 
     def get_available_fonts(self) -> list[str]:
         return list(AVAILABLE_FONTS)
+
+    def get_generation_config(self) -> ResumeGenerationConfig:
+        raw = self.settings_store.load().get("generation_config")
+        if isinstance(raw, dict):
+            try:
+                return ResumeGenerationConfig.model_validate(raw)
+            except Exception:
+                pass
+        return ResumeGenerationConfig()
+
+    def save_generation_config(self, payload: dict[str, Any]) -> ResumeGenerationConfig:
+        config = ResumeGenerationConfig.model_validate(payload)
+        self.settings_store.update({"generation_config": config.model_dump(mode="json")})
+        return config
+
+    def reset_generation_config(self) -> ResumeGenerationConfig:
+        self.settings_store.update({"generation_config": None})
+        return ResumeGenerationConfig()
 
     def get_export_style(self) -> ExportStyle:
         raw = self.settings_store.load().get("export_style")

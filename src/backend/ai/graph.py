@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from pydantic import BaseModel, Field
 
 from ..models import ProgressCallback, Resume, Section
 from .client import LLMClient
@@ -20,6 +21,18 @@ from .sections import (
 )
 
 
+class ResumeGenerationConfig(BaseModel):
+    """User-configurable default item and bullet counts for generated resumes."""
+
+    experience_max_items: int = Field(default=4, ge=0, le=20)
+    experience_max_bullets: int = Field(default=4, ge=1, le=15)
+    extracurriculars_max_items: int = Field(default=4, ge=0, le=20)
+    extracurriculars_max_bullets: int = Field(default=4, ge=1, le=15)
+    projects_max_items: int = Field(default=4, ge=0, le=20)
+    skills_max_per_category: int = Field(default=10, ge=0, le=50)
+    education_max_courses: int = Field(default=10, ge=0, le=30)
+
+
 @dataclass
 class ResumeRuntime:
     """Dependencies injected into the resume graph at invocation time."""
@@ -27,6 +40,7 @@ class ResumeRuntime:
     llm: LLMClient
     ranker: LLMRanker
     raw_mem: Any
+    config: ResumeGenerationConfig = field(default_factory=ResumeGenerationConfig)
 
 
 class ResumeState(TypedDict, total=False):
@@ -53,11 +67,27 @@ _PROGRESS_LABELS: dict[str, str] = {
 def compile_resume_graph(runtime: ResumeRuntime) -> Any:
     """Builds the parallel section graph matching the current behavior."""
 
+    cfg = runtime.config
+
     def _node_education(state: ResumeState) -> dict[str, Any]:
-        return {"education": build_education(state["desc"], runtime.raw_mem, runtime.ranker, max_courses=10)}
+        return {
+            "education": build_education(
+                state["desc"],
+                runtime.raw_mem,
+                runtime.ranker,
+                max_courses=cfg.education_max_courses,
+            )
+        }
 
     def _node_skills(state: ResumeState) -> dict[str, Any]:
-        return {"skills": build_skills(state["desc"], runtime.raw_mem, runtime.ranker, max_skills=10)}
+        return {
+            "skills": build_skills(
+                state["desc"],
+                runtime.raw_mem,
+                runtime.ranker,
+                max_skills=cfg.skills_max_per_category,
+            )
+        }
 
     def _node_experience(state: ResumeState) -> dict[str, Any]:
         sec = build_exp_section(
@@ -67,8 +97,8 @@ def compile_resume_graph(runtime: ResumeRuntime) -> Any:
             runtime.raw_mem,
             runtime.llm,
             runtime.ranker,
-            max_bullets=4,
-            max_items=4,
+            max_bullets=cfg.experience_max_bullets,
+            max_items=cfg.experience_max_items,
         )
         used = [item.id for item in sec.items] if sec else []
         return {"experience": sec, "used_exp_ids": used}
@@ -81,8 +111,8 @@ def compile_resume_graph(runtime: ResumeRuntime) -> Any:
             runtime.raw_mem,
             runtime.llm,
             runtime.ranker,
-            max_bullets=4,
-            max_items=4,
+            max_bullets=cfg.extracurriculars_max_bullets,
+            max_items=cfg.extracurriculars_max_items,
         )
         return {"extracurriculars": sec}
 
@@ -94,7 +124,7 @@ def compile_resume_graph(runtime: ResumeRuntime) -> Any:
             runtime.llm,
             runtime.ranker,
             excluded_ids=excluded,
-            max_items=4,
+            max_items=cfg.projects_max_items,
         )
         return {"projects": sec}
 
@@ -138,12 +168,14 @@ def run_resume_graph(
     raw_mem: Any,
     desc: ParsedJobDesc,
     *,
+    generation_config: Optional[ResumeGenerationConfig] = None,
     on_progress: ProgressCallback = None,
     max_concurrency: int = 2,
     recursion_limit: int = 10,
 ) -> Resume:
     """Runs the compiled resume DAG with bounded concurrency and progress streaming."""
-    graph = compile_resume_graph(ResumeRuntime(llm=llm, ranker=ranker, raw_mem=raw_mem))
+    cfg = generation_config or ResumeGenerationConfig()
+    graph = compile_resume_graph(ResumeRuntime(llm=llm, ranker=ranker, raw_mem=raw_mem, config=cfg))
     final_resume: Optional[Resume] = None
     config = {"max_concurrency": max_concurrency, "recursion_limit": recursion_limit}
 

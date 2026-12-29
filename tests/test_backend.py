@@ -447,6 +447,118 @@ class TestResumeGraph(unittest.TestCase):
             after = next(p for p in api.list_prompts() if p["name"] == "job_desc")
             self.assertFalse(after["is_custom"])
 
+    def test_generation_config_persists_and_applies(self) -> None:
+        from src.backend.ai.graph import ResumeGenerationConfig
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "apps.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            defaults = api.get_generation_config()
+            self.assertEqual(defaults.experience_max_bullets, 4)
+            self.assertEqual(defaults.experience_max_items, 4)
+
+            saved = api.save_generation_config({
+                "experience_max_items": 1,
+                "experience_max_bullets": 2,
+                "extracurriculars_max_items": 0,
+                "extracurriculars_max_bullets": 3,
+                "projects_max_items": 0,
+                "skills_max_per_category": 0,
+                "education_max_courses": 1,
+            })
+            self.assertEqual(saved.experience_max_bullets, 2)
+
+            reloaded = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "apps.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            cfg = reloaded.get_generation_config()
+            self.assertEqual(cfg, saved)
+
+            with self.assertRaises(Exception):
+                reloaded.save_generation_config({"experience_max_bullets": 0})
+
+            work_1 = ExpDoc(
+                id="work_1",
+                metadata=ExpMeta(type="work", title="SWE", company="Acme", location="NYC", start_date="2024-01", end_date="Present"),
+                content="Did three things.",
+            )
+            work_2 = ExpDoc(
+                id="work_2",
+                metadata=ExpMeta(type="work", title="Intern", company="Beta", location="SF", start_date="2023-01", end_date="2023-08"),
+                content="Did other things.",
+            )
+            extra_1 = ExpDoc(
+                id="extra_1",
+                metadata=ExpMeta(type="extracurricular", title="Club Lead", start_date="2023-09", end_date="2024-05"),
+                content="Led club.",
+            )
+            edu_1 = ExpDoc(
+                id="edu_1",
+                metadata=ExpMeta(type="education", title="State U", degree="BS CS", start_date="2020-09", end_date="2024-05"),
+                content="",
+            )
+            course_1 = ExpDoc(id="c1", metadata=ExpMeta(type="course", title="Algorithms"), content="")
+            course_2 = ExpDoc(id="c2", metadata=ExpMeta(type="course", title="Systems"), content="")
+            proj_1 = ExpDoc(id="p1", metadata=ExpMeta(type="project", title="Proj"), content="Built app.")
+
+            raw_mem = _FakeRawMem(
+                docs={"work_1": work_1, "work_2": work_2, "extra_1": extra_1, "edu_1": edu_1, "c1": course_1, "c2": course_2, "p1": proj_1},
+                children={"edu_1": [course_1, course_2]},
+            )
+            raw_mem.get_reserved = lambda name: (
+                {"Languages": ["Python", "SQL"]} if name == "skills" else {}
+            )
+
+            summary_calls = 0
+
+            class _FakeLLM:
+                def structured(self, schema, messages, *, step="structured"):
+                    nonlocal summary_calls
+                    if schema is BulletsOutput:
+                        return BulletsOutput(bullets=[
+                            Bullet(bullet="B1", bullet_format="XYZ"),
+                            Bullet(bullet="B2", bullet_format="ACR"),
+                            Bullet(bullet="B3", bullet_format="PAR"),
+                        ])
+                    if schema is SummaryOutput:
+                        summary_calls += 1
+                        return SummaryOutput(summary="Summary")
+                    if schema is RankingOutput:
+                        return RankingOutput(rankings=[
+                            RankedEntry(index=0, score=0.9),
+                            RankedEntry(index=1, score=0.5),
+                            RankedEntry(index=2, score=0.1),
+                        ])
+                    raise AssertionError(f"Unexpected schema: {schema}")
+
+            llm = _FakeLLM()
+            resume = run_resume_graph(
+                llm,  # type: ignore[arg-type]
+                LLMRanker(llm),  # type: ignore[arg-type]
+                raw_mem,
+                ParsedJobDesc(job_title="SWE", company="Acme", requirements=["Python"]),
+                generation_config=cfg,
+            )
+            titles = [s.title for s in resume.sections]
+            self.assertEqual(titles, ["Education", "Experience"])
+            self.assertEqual(summary_calls, 0)
+            exp_sec = next(s for s in resume.sections if s.title == "Experience")
+            self.assertEqual(len(exp_sec.items), 1)
+            self.assertEqual(len(exp_sec.items[0].bullets), 2)
+            edu_sec = next(s for s in resume.sections if s.title == "Education")
+            self.assertEqual(len(edu_sec.items[0].relevant_courses), 1)
+
+            reset = reloaded.reset_generation_config()
+            self.assertEqual(reset, ResumeGenerationConfig())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -114,6 +114,8 @@ def build_skills(
     *,
     max_skills: int = 10,
 ) -> Optional[Section]:
+    if max_skills <= 0:
+        return None
     items = [
         SkillItem(
             title=name,
@@ -216,6 +218,8 @@ def build_projects(
     excluded_ids: set[str],
     max_items: int = 4,
 ) -> Optional[Section]:
+    if max_items <= 0:
+        return None
     items: list[ProjectItem] = []
     for ranked in ranker.rank_exps(desc, raw_mem.get_category("project")):
         exp = ranked.exp
