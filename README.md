@@ -89,8 +89,9 @@ Both the **Experiences Folder** and **Applications Database Folder** can be chan
 ## Project Structure
 
 ```text
+main.py                         # Entry point for `flet build`
 src/
-├── __main__.py                 # Entry point (`python -m src` / `flet build`)
+├── __main__.py                 # Entry point for `python -m src`
 ├── application/                # Flet desktop UI (calls only backend.api)
 │   ├── app.py                  # Shell, sidebar, background task queue, pickers
 │   ├── ui/                     # Tokens, components, markdown blocks, async helper
