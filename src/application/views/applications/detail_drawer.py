@@ -436,27 +436,29 @@ class DetailDrawerMixin:
             ),
         )
 
-        scroll_body = ft.Container(
-            expand=True,
-            padding=ft.Padding.symmetric(horizontal=28, vertical=18),
-            content=ft.Column(
+        if self._last_detail_app_id != app.id:
+            self._detail_scroll = ft.Column(
+                key=f"app_detail_scroll_{app.id}",
                 expand=True,
                 scroll=ft.ScrollMode.AUTO,
                 horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 spacing=18,
+                controls=[],
+            )
+            self._last_detail_app_id = app.id
+        self._detail_scroll.controls = [
+            self._build_stage_stepper(app),
+            details_section,
+            ft.Column(
+                spacing=8,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                 controls=[
-                    self._build_stage_stepper(app),
-                    details_section,
-                    ft.Column(
-                        spacing=8,
-                        horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                        controls=[
-                            _micro_label("Documents"),
-                            _clean_doc_card("resume", "Resume", resume_ready, True),
-                            _clean_doc_card("cover_letter", "Cover letter", cl_ready, False),
-                        ],
-                    ),
-                    ft.Column(
+                    _micro_label("Documents"),
+                    _clean_doc_card("resume", "Resume", resume_ready, True),
+                    _clean_doc_card("cover_letter", "Cover letter", cl_ready, False),
+                ],
+            ),
+            ft.Column(
                         spacing=8,
                         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
                         controls=[
@@ -487,8 +489,11 @@ class DetailDrawerMixin:
                             notes_box,
                         ],
                     ),
-                ],
-            ),
+        ]
+        scroll_body = ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=28, vertical=18),
+            content=self._detail_scroll,
         )
 
         next_stage_map: dict[StageType, tuple[str, Optional[StageType]]] = {

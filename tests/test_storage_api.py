@@ -270,6 +270,30 @@ class TestStorageAndAPI(unittest.TestCase):
             time.sleep(0.12)
             self.assertEqual(calls, [])
 
+    def test_ai_temperature_persists_and_validates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            api = self._make_api(root)
+            self.assertEqual(api.get_ai_settings()["temperature"], "0.2")
+
+            api.save_ai_settings("http://localhost:11434/v1", "llama3", "", temperature=0.0)
+            self.assertEqual(api.llm.temperature, 0.0)
+
+            reloaded = JobJournalAPI(
+                settings_path=root / "settings.json",
+                apps_path=root / "default_apps" / "applications.db",
+                auth_path=root / "auth.json",
+                output_dir=root / "out",
+            )
+            reloaded.settings_store.secrets = SecretStore(backend=_MemKeyring())
+            self.assertEqual(reloaded.get_ai_settings()["temperature"], "0.0")
+
+            reloaded.save_ai_settings("http://localhost:11434/v1", "llama3", "", temperature=0.65)
+            self.assertEqual(reloaded.get_ai_settings()["temperature"], "0.65")
+
+            with self.assertRaises(Exception):
+                reloaded.save_ai_settings("http://localhost:11434/v1", "llama3", "", temperature=2.5)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ from typing import Any, Callable, Literal, Optional
 import flet as ft
 
 from ....backend import (
+    STAGES,
     ApplicationRecord,
     JobJournalAPI,
     StageType,
@@ -66,6 +67,33 @@ class ApplicationsView(BoardMixin, DetailDrawerMixin, WizardMixin):
         self._search_clear_btn = self._search_bar.clear_btn
         self._search_box = self._search_bar.control
         self._board_container = ft.Container(expand=True, padding=0)
+        self._col_scrolls: dict[StageType, ft.Column] = {
+            st: ft.Column(
+                key=f"app_col_scroll_{st}",
+                spacing=10,
+                scroll=ft.ScrollMode.AUTO,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                expand=True,
+                controls=[],
+            )
+            for st in STAGES
+        }
+        self._rejected_scroll = ft.Column(
+            key="app_rejected_scroll",
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[],
+        )
+        self._detail_scroll = ft.Column(
+            key="app_detail_scroll",
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            spacing=18,
+            controls=[],
+        )
+        self._last_detail_app_id: Optional[str] = None
         self.selected_app_id: Optional[str] = None
         self.wizard_step: Optional[int] = None
         self.busy_message: Optional[str] = None

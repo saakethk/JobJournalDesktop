@@ -96,7 +96,42 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             ]
             self.state.update_application(self.app)
 
-        self.root = ft.Container(expand=True, bgcolor=BG_CANVAS)
+        self._top_bar_host = ft.Container()
+        self._chat_panel_host = ft.Container()
+        self._paper_card = ft.Container(
+            width=760,
+            bgcolor=BG_CARD,
+            border=ft.Border.all(1, BORDER),
+            border_radius=RADIUS_MD,
+            padding=ft.Padding.symmetric(horizontal=48, vertical=40),
+            shadow=PAPER_SHADOW,
+        )
+        self._paper_scroll = ft.Column(
+            key="builder_paper_scroll",
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[self._paper_card, ft.Container(height=20)],
+        )
+        self._paper_panel_host = ft.Container(expand=True, content=self._paper_scroll)
+        self.root = ft.Container(
+            expand=True,
+            bgcolor=BG_CANVAS,
+            padding=ft.Padding.symmetric(horizontal=28, vertical=20),
+            content=ft.Column(
+                expand=True,
+                spacing=18,
+                controls=[
+                    self._top_bar_host,
+                    ft.Row(
+                        expand=True,
+                        spacing=28,
+                        vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[self._chat_panel_host, self._paper_panel_host],
+                    ),
+                ],
+            ),
+        )
         self.refresh()
 
     def build(self) -> ft.Control:
@@ -214,26 +249,9 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         )
 
     def refresh(self) -> None:
-        top_bar = self._build_top_bar()
-        chat_panel = self._build_chat_panel()
-        paper_panel = self._build_paper_panel()
-
-        body = ft.Row(
-            expand=True,
-            spacing=28,
-            vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[chat_panel, paper_panel],
-        )
-
-        self.root.content = ft.Container(
-            expand=True,
-            padding=ft.Padding.symmetric(horizontal=28, vertical=20),
-            content=ft.Column(
-                expand=True,
-                spacing=18,
-                controls=[top_bar, body],
-            ),
-        )
+        self._top_bar_host.content = self._build_top_bar()
+        self._chat_panel_host.content = self._build_chat_panel()
+        self._update_paper_panel()
 
     def _build_top_bar(self) -> ft.Control:
         left_group = ft.Row(
@@ -344,7 +362,7 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
         self.refresh()
         self.safe_update()
 
-    def _build_paper_panel(self) -> ft.Control:
+    def _update_paper_panel(self) -> None:
         if self.mode == "resume":
             if self.app.resume is None:
                 paper_content: ft.Control = ft.Container(
@@ -386,27 +404,9 @@ class DocumentBuilderView(ChatPanelMixin, ResumePaperMixin, CoverLetterPaperMixi
             else:
                 paper_content = self._render_cover_letter_paper()
 
-        paper = ft.Container(
-            width=760,
-            bgcolor=BG_CARD,
-            border=ft.Border.all(1, BORDER),
-            border_radius=RADIUS_MD,
-            padding=ft.Padding.symmetric(horizontal=48, vertical=40),
-            shadow=PAPER_SHADOW,
-            disabled=bool(self.busy_message),
-            opacity=0.65 if self.busy_message else 1.0,
-            content=paper_content,
-        )
-
-        return ft.Container(
-            expand=True,
-            content=ft.Column(
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[paper, ft.Container(height=20)],
-            ),
-        )
+        self._paper_card.disabled = bool(self.busy_message)
+        self._paper_card.opacity = 0.65 if self.busy_message else 1.0
+        self._paper_card.content = paper_content
 
     def _export(self, fmt: Literal["pdf", "docx"]) -> None:
         if self.on_export_doc is not None:

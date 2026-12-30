@@ -63,16 +63,42 @@ def gen_bullets(
     exp_context = context if context is not None else exp.content
     messages = [
         SystemMessage(content=load_prompt("bullet_gen")),
-        HumanMessage(content=f"Job Reqs:\n{job_reqs}\n\nExperience Context:\n{exp_context}"),
+        HumanMessage(
+            content=(
+                f"Target Role: {desc.job_title or 'Not specified'}\n"
+                f"Company: {desc.company or 'Not specified'}\n"
+                f"Job Reqs:\n{job_reqs}\n\n"
+                f"Experience Context:\n{exp_context}"
+            )
+        ),
     ]
     return llm.structured(BulletsOutput, messages, step="gen_bullets")
 
 
-def gen_summary(llm: LLMClient, desc: ParsedJobDesc, exp: Any) -> SummaryOutput:
+def gen_summary(
+    llm: LLMClient,
+    desc: ParsedJobDesc,
+    exp: Any,
+    *,
+    avoid_openings: Optional[list[str]] = None,
+) -> SummaryOutput:
     job_reqs = "\n".join(desc.requirements)
+    avoid_line = ""
+    if avoid_openings:
+        unique = list(dict.fromkeys(w for w in avoid_openings if w))
+        if unique:
+            avoid_line = f"\nAvoid opening with: {', '.join(unique)}"
     messages = [
         SystemMessage(content=load_prompt("summary_gen")),
-        HumanMessage(content=f"Job Reqs:\n{job_reqs}\n\nExperience Context:\n{exp.content}"),
+        HumanMessage(
+            content=(
+                f"Target Role: {desc.job_title or 'Not specified'}\n"
+                f"Company: {desc.company or 'Not specified'}\n"
+                f"Project Title: {exp.metadata.title}\n"
+                f"Job Reqs:\n{job_reqs}{avoid_line}\n\n"
+                f"Experience Context:\n{exp.content}"
+            )
+        ),
     ]
     return llm.structured(SummaryOutput, messages, step="gen_summary")
 
@@ -258,17 +284,22 @@ def build_projects(
     if max_items <= 0:
         return None
     items: list[ProjectItem] = []
+    used_openings: list[str] = []
     for ranked in ranker.rank_exps(desc, raw_mem.get_category("project")):
         exp = ranked.exp
         if _is_excluded(raw_mem, exp.id, excluded_ids):
             continue
+        summary = gen_summary(llm, desc, exp, avoid_openings=used_openings).summary
+        first_word = summary.strip().split(" ", 1)[0].strip(".,:;\"'()") if summary.strip() else ""
+        if first_word:
+            used_openings.append(first_word)
         items.append(
             ProjectItem(
                 id=exp.id,
                 title=exp.metadata.title,
                 start_date=str(exp.metadata.start_date or ""),
                 end_date=str(exp.metadata.end_date or "Present"),
-                summary=gen_summary(llm, desc, exp).summary,
+                summary=summary,
                 link=str(exp.metadata.link or ""),
             )
         )

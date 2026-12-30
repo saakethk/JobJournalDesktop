@@ -491,8 +491,14 @@ class JobJournalAPI:
     def get_ai_settings(self) -> dict[str, str]:
         return self.llm.get_settings()
 
-    def save_ai_settings(self, base_url: str, model_name: str, api_key: str) -> None:
-        self.llm.save_settings(base_url, model_name, api_key)
+    def save_ai_settings(
+        self,
+        base_url: str,
+        model_name: str,
+        api_key: str,
+        temperature: Optional[float] = None,
+    ) -> None:
+        self.llm.save_settings(base_url, model_name, api_key, temperature=temperature)
         self.ranker.reset_clients()
 
     def is_local_endpoint(self, base_url: Optional[str] = None) -> bool:

@@ -130,23 +130,19 @@ class BoardMixin:
                 )
             )
 
+        self._rejected_scroll.controls = [
+            ft.Container(
+                width=760,
+                border=ft.Border.all(1, BORDER),
+                border_radius=RADIUS_MD,
+                bgcolor=BG_CARD,
+                content=ft.Column(spacing=0, controls=rows),
+            )
+        ]
         return ft.Container(
             expand=True,
             padding=ft.Padding.symmetric(horizontal=24, vertical=16),
-            content=ft.Column(
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                controls=[
-                    ft.Container(
-                        width=760,
-                        border=ft.Border.all(1, BORDER),
-                        border_radius=RADIUS_MD,
-                        bgcolor=BG_CARD,
-                        content=ft.Column(spacing=0, controls=rows),
-                    )
-                ],
-            ),
+            content=self._rejected_scroll,
         )
 
     def _apply_search_query(self, val: str) -> None:
@@ -217,13 +213,9 @@ class BoardMixin:
                 ],
             )
         else:
-            body = ft.Column(
-                spacing=10,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                expand=True,
-                controls=[self._build_draggable_card(app) for app in items],
-            )
+            col_scroll = self._col_scrolls[stage]
+            col_scroll.controls = [self._build_draggable_card(app) for app in items]
+            body = col_scroll
 
         idle_border = (
             ft.Border.only(left=ft.BorderSide(1, BORDER))

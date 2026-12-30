@@ -113,6 +113,62 @@ class ExperiencesView(TreeMixin, PreviewMixin, EditorMixin, LinkSuggestionsMixin
         self._search_clear_btn = self._search_bar.clear_btn
         self._search_box = self._search_bar.control
         self._tree_container = ft.Container(width=330, bgcolor=SURFACE_TREE)
+        self._tree_scroll = ft.Column(
+            key="exp_tree_scroll",
+            expand=True,
+            spacing=2,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[],
+        )
+        self._tree_scroll_wrap = ft.Container(
+            expand=True,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=10),
+            content=self._tree_scroll,
+        )
+        self._editor_top_host = ft.Container()
+        self._editor_scroll = ft.Column(
+            key="exp_editor_scroll",
+            expand=True,
+            spacing=10,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[],
+        )
+        self._editor_inner_host = ft.Container(expand=True, content=self._editor_scroll)
+        self._editor_pane_host = ft.Container(
+            expand=True,
+            bgcolor=BG_CARD,
+            content=ft.Column(
+                expand=True,
+                spacing=0,
+                controls=[self._editor_top_host, self._editor_inner_host],
+            ),
+        )
+        self._header_host = ft.Container()
+        self._editor_slot = ft.Container(expand=True, content=self._editor_pane_host)
+        self._normal_layout = ft.Container(
+            expand=True,
+            bgcolor=BG_CARD,
+            content=ft.Column(
+                spacing=0,
+                expand=True,
+                controls=[
+                    self._header_host,
+                    ft.Divider(height=1, color=BORDER),
+                    ft.Row(
+                        expand=True,
+                        spacing=0,
+                        vertical_alignment=ft.CrossAxisAlignment.STRETCH,
+                        controls=[
+                            self._tree_container,
+                            ft.Container(width=1, bgcolor=BORDER),
+                            self._editor_slot,
+                        ],
+                    ),
+                ],
+            ),
+        )
         self.collapsed_ids: set[str] = {"university_of_florida"}  # keep dense course list tidy by default
         self.selected_id: Optional[str] = None
         self.fullscreen: bool = False
@@ -286,28 +342,10 @@ class ExperiencesView(TreeMixin, PreviewMixin, EditorMixin, LinkSuggestionsMixin
             else self._build_empty_editor()
         )
 
-        self.root.content = ft.Container(
-            expand=True,
-            bgcolor=BG_CARD,
-            content=ft.Column(
-                spacing=0,
-                expand=True,
-                controls=[
-                    header,
-                    ft.Divider(height=1, color=BORDER),
-                    ft.Row(
-                        expand=True,
-                        spacing=0,
-                        vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-                        controls=[
-                            self._tree_container,
-                            ft.Container(width=1, bgcolor=BORDER),
-                            editor_pane,
-                        ],
-                    ),
-                ],
-            ),
-        )
+        self._header_host.content = header
+        self._editor_slot.content = editor_pane
+        if self.root.content is not self._normal_layout:
+            self.root.content = self._normal_layout
 
     def get_overlays(self) -> list[ft.Control]:
         """Returns full-window overlays (new experience drawer) to render above the sidebar."""

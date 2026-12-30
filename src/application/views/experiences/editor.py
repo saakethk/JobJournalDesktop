@@ -372,35 +372,15 @@ class EditorMixin(EditorBlocksMixin):
         )
         body_controls.append(ft.Container(height=28))
 
-        editor_body = ft.Column(
-            expand=True,
-            spacing=10,
-            scroll=ft.ScrollMode.AUTO,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=body_controls,
-        )
-        inner_pad: ft.Control = (
-            ft.Container(
-                expand=True,
-                alignment=ft.Alignment(0, -1),
-                padding=ft.Padding.symmetric(horizontal=36, vertical=28),
-                content=ft.Container(width=760, expand=True, content=editor_body),
-            )
-            if self.fullscreen
-            else ft.Container(
-                expand=True,
-                padding=ft.Padding.symmetric(horizontal=36, vertical=24),
-                content=editor_body,
-            )
-        )
-
-        return ft.Container(
-            expand=True,
-            bgcolor=BG_CARD,
-            content=ft.Column(
-                expand=True,
-                spacing=0,
-                controls=[editor_top, inner_pad],
-            ),
-        )
+        self._editor_top_host.content = editor_top
+        self._editor_scroll.controls = body_controls
+        if self.fullscreen:
+            self._editor_inner_host.alignment = ft.Alignment(0, -1)
+            self._editor_inner_host.padding = ft.Padding.symmetric(horizontal=36, vertical=28)
+            self._editor_inner_host.content = ft.Container(width=760, expand=True, content=self._editor_scroll)
+        else:
+            self._editor_inner_host.alignment = None
+            self._editor_inner_host.padding = ft.Padding.symmetric(horizontal=36, vertical=24)
+            self._editor_inner_host.content = self._editor_scroll
+        return self._editor_pane_host
 

@@ -599,6 +599,8 @@ class TestResumeGraph(unittest.TestCase):
         )
         self.assertEqual(len(captured_prompts), 1)
         prompt = captured_prompts[0]
+        self.assertIn("Target Role: DS Intern", prompt)
+        self.assertIn("Company: Acme", prompt)
         self.assertIn("Data Science Intern", prompt)
         self.assertIn("Supported marine analytics.", prompt)
         self.assertIn("AIS Pipeline", prompt)
@@ -606,6 +608,39 @@ class TestResumeGraph(unittest.TestCase):
         self.assertIn("ZST Streamer", prompt)
         self.assertIn("Decompressed .zst vessel logs.", prompt)
         self.assertEqual([b.bullet for b in bullets], ["Combined bullet"])
+
+    def test_build_projects_avoids_repeating_opening_verbs(self) -> None:
+        from src.backend.ai.sections import build_projects
+
+        p1 = ExpDoc(id="p1", metadata=ExpMeta(type="project", title="Alpha"), content="First.")
+        p2 = ExpDoc(id="p2", metadata=ExpMeta(type="project", title="Beta"), content="Second.")
+        raw_mem = _FakeRawMem(docs={"p1": p1, "p2": p2})
+        prompts: list[str] = []
+
+        class _FakeLLM:
+            def structured(self, schema, messages, *, step="structured"):
+                if schema is RankingOutput:
+                    return RankingOutput(rankings=[RankedEntry(index=0, score=0.9), RankedEntry(index=1, score=0.8)])
+                if schema is SummaryOutput:
+                    prompts.append(str(messages[-1].content))
+                    return SummaryOutput(summary="Published a Python library." if len(prompts) == 1 else "Engineered a CLI.")
+                raise AssertionError(f"Unexpected schema: {schema}")
+
+        llm = _FakeLLM()
+        sec = build_projects(
+            ParsedJobDesc(job_title="SWE", company="Acme", requirements=["Python"]),
+            raw_mem,
+            llm,  # type: ignore[arg-type]
+            LLMRanker(llm),  # type: ignore[arg-type]
+            excluded_ids=set(),
+            max_items=2,
+        )
+        self.assertIsNotNone(sec)
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("Target Role: SWE", prompts[0])
+        self.assertIn("Company: Acme", prompts[0])
+        self.assertNotIn("Avoid opening with:", prompts[0])
+        self.assertIn("Avoid opening with: Published", prompts[1])
 
 
 if __name__ == "__main__":

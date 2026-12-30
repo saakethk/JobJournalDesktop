@@ -159,17 +159,8 @@ class TreeMixin:
                 )
             )
 
-        return ft.Container(
-            expand=True,
-            padding=ft.Padding.symmetric(horizontal=8, vertical=10),
-            content=ft.Column(
-                expand=True,
-                spacing=2,
-                scroll=ft.ScrollMode.AUTO,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                controls=list_controls,
-            ),
-        )
+        self._tree_scroll.controls = list_controls
+        return self._tree_scroll_wrap
 
     def _build_parent_row(self, doc: ExpDoc, child_count: int, is_expanded: bool) -> ft.Control:
         heading, sub = _card_heading(doc)

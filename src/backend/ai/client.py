@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional, Sequence, TypeVar
 
 from langchain_core.messages import BaseMessage, HumanMessage
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from ..errors import AIAuthError, AIConfigError, AIError, AIRateLimitError
 from ..resources import prompts_dir
@@ -21,6 +21,7 @@ T = TypeVar("T", bound=BaseModel)
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal", "[::1]")
 _DEFAULT_BASE_URL = ""
 _DEFAULT_MODEL = ""
+_DEFAULT_TEMPERATURE = 0.2
 _MAX_CONCURRENCY = 2
 _MAX_RETRIES = 3
 
@@ -134,6 +135,7 @@ class ModelConfig(BaseModel):
     base_url: str | None = None
     api_key: SecretStr = SecretStr("")
     method: Literal["json_schema", "function_calling", "json_mode"] = "function_calling"
+    temperature: float = Field(default=_DEFAULT_TEMPERATURE, ge=0.0, le=2.0)
     timeout: int = 60
 
     def is_local(self) -> bool:
@@ -209,10 +211,18 @@ class LLMClient:
             self.config = config
         elif settings_store is not None:
             cfg = settings_store.load()
+            raw_temp = cfg.get("llm_temperature")
+            try:
+                saved_temp = float(raw_temp) if raw_temp is not None else _DEFAULT_TEMPERATURE
+                if not 0.0 <= saved_temp <= 2.0:
+                    saved_temp = _DEFAULT_TEMPERATURE
+            except (TypeError, ValueError):
+                saved_temp = _DEFAULT_TEMPERATURE
             self.config = ModelConfig(
                 base_url=str(cfg.get("llm_base_url") or _DEFAULT_BASE_URL).strip(),
                 model=str(cfg.get("llm_model_name") or _DEFAULT_MODEL).strip(),
                 api_key=SecretStr(settings_store.get_secret("llm_api_key")),
+                temperature=saved_temp,
             )
         else:
             self.config = ModelConfig(
@@ -285,28 +295,42 @@ class LLMClient:
     def api_key(self) -> str:
         return self.config.api_key.get_secret_value()
 
+    @property
+    def temperature(self) -> float:
+        return self.config.temperature
+
     def get_settings(self) -> dict[str, str]:
         return {
             "base_url": self.base_url,
             "model_name": self.model_name,
             "api_key": self.api_key,
+            "temperature": str(self.temperature),
         }
 
-    def save_settings(self, base_url: str, model_name: str, api_key: str) -> None:
+    def save_settings(
+        self,
+        base_url: str,
+        model_name: str,
+        api_key: str,
+        temperature: Optional[float] = None,
+    ) -> None:
         clean_url = base_url.strip()
         clean_model = model_name.strip()
         secret = SecretStr(api_key.strip())
+        resolved_temp = self.config.temperature if temperature is None else float(temperature)
         self.config = ModelConfig(
             base_url=clean_url,
             model=clean_model,
             api_key=secret,
             method=self.config.method,
+            temperature=resolved_temp,
             timeout=self.config.timeout,
         )
         if self._settings is not None:
             self._settings.update({
                 "llm_base_url": clean_url,
                 "llm_model_name": clean_model,
+                "llm_temperature": self.config.temperature,
             })
             self._settings.set_secret("llm_api_key", secret.get_secret_value())
         self.reset()
@@ -340,7 +364,7 @@ class LLMClient:
                     base_url=self.config.base_url.strip(),
                     model=self.config.model.strip(),
                     api_key=key,
-                    temperature=0.2,
+                    temperature=self.config.temperature,
                     timeout=self.config.timeout,
                     max_retries=self._max_retries,
                 )

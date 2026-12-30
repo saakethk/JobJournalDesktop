@@ -41,7 +41,33 @@ class ProfileView:
         self.on_state_changed = on_state_changed
 
         self._status_label = ft.Text("", size=12, color=TEXT_MUTED)
-        self.root = ft.Container(expand=True, bgcolor=BG_CARD)
+        self._header_host = ft.Container()
+        self._body_col = ft.Column(spacing=0, horizontal_alignment=ft.CrossAxisAlignment.STRETCH, controls=[])
+        self._scroll_col = ft.Column(
+            key="profile_scroll",
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            controls=[ft.Container(width=680, content=self._body_col)],
+        )
+        self.root = ft.Container(
+            expand=True,
+            bgcolor=BG_CARD,
+            content=ft.Column(
+                expand=True,
+                spacing=0,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                controls=[
+                    self._header_host,
+                    ft.Divider(height=1, color=BORDER),
+                    ft.Container(
+                        expand=True,
+                        padding=ft.Padding.symmetric(horizontal=36, vertical=10),
+                        content=self._scroll_col,
+                    ),
+                ],
+            ),
+        )
         self.refresh()
 
     def build(self) -> ft.Control:
@@ -287,39 +313,12 @@ class ProfileView:
             ),
         )
 
-        body = ft.Column(
-            spacing=0,
-            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-            controls=[
-                self._build_name_section(),
-                ft.Divider(height=1, color=BORDER),
-                self._build_links_section(),
-                ft.Divider(height=1, color=BORDER),
-                self._build_skills_section(),
-                ft.Container(height=28),
-            ],
-        )
-
-        self.root.content = ft.Container(
-            expand=True,
-            bgcolor=BG_CARD,
-            content=ft.Column(
-                expand=True,
-                spacing=0,
-                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
-                controls=[
-                    header,
-                    ft.Divider(height=1, color=BORDER),
-                    ft.Container(
-                        expand=True,
-                        padding=ft.Padding.symmetric(horizontal=36, vertical=10),
-                        content=ft.Column(
-                            expand=True,
-                            scroll=ft.ScrollMode.AUTO,
-                            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                            controls=[ft.Container(width=680, content=body)],
-                        ),
-                    ),
-                ],
-            ),
-        )
+        self._header_host.content = header
+        self._body_col.controls = [
+            self._build_name_section(),
+            ft.Divider(height=1, color=BORDER),
+            self._build_links_section(),
+            ft.Divider(height=1, color=BORDER),
+            self._build_skills_section(),
+            ft.Container(height=28),
+        ]

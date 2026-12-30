@@ -7,7 +7,7 @@ Rules:
 - Write distinct, non-overlapping bullets: each bullet must highlight a different accomplishment, system, or skill. Never repeat the same project or pipeline across multiple bullets.
 - Prioritize formats in this order when supported by the source notes: XYZ (Accomplished [X] as measured by [Y] by doing [Z]), then ACR (Action + Context/Method + Result), then PAR (Problem + Action + Result). Record the format honestly in `bullet_format`.
 - Keep every bullet concise and scannable: one crisp sentence (~16–28 words, fitting cleanly in 1–2 lines on a resume).
-- Start with a strong past-tense action verb (use present tense only if clearly ongoing and natural), avoid filler phrases ("responsible for", "worked on", "helped with", "leveraged", "robust"), and use accurate technical phrasing (e.g., "decompressed" rather than "uncompressed").
+- Start each bullet with a distinct, strong past-tense action verb (vary verbs across bullets instead of repeating "Developed"; use present tense only if clearly ongoing and natural), avoid filler phrases ("responsible for", "worked on", "helped with", "leveraged", "robust"), and use accurate technical phrasing (e.g., "decompressed" rather than "uncompressed").
 - Output plain resume text only: no leading bullet symbols (`•`, `-`, `*`), no markdown, and no quotation marks around library or tool names.
 - Tailor emphasis and terminology to match the Job Reqs without stuffing keywords or losing factual accuracy.
 - Order bullets from strongest/most relevant to least relevant.
